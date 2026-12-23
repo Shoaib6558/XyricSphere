@@ -59,4 +59,4 @@ Wait for `pg_isready` to report that PostgreSQL is accepting connections, then r
 | `API_HOST` | `127.0.0.1` | Express listen address |
 | `API_PORT` | `4100` | Express listen port |
 
-The API and Drizzle CLI read these values from the process environment. The repository does not load a local `.env` file for them. Inject secrets into the process through your local shell or deployment secret manager. Redis, BullMQ, and private object storage are planned and have no runtime configuration yet.
+The API and Drizzle CLI read these values from the process environment. The repository does not load a local `.env` file for them. Inject secrets into the process through your local shell or deployment secret manager. See [shared workspace setup](shared-workspace.md) for the Redis and session configuration. BullMQ and private object storage remain planned.

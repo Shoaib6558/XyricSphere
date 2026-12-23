@@ -8,6 +8,20 @@
       "when": 1798018783608,
       "tag": "0000_overconfident_alice",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798023572983,
+      "tag": "0001_shared_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798023926481,
+      "tag": "0002_private_attachments",
+      "breakpoints": true
     }
   ]
 }

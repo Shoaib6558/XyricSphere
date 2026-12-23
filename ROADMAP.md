@@ -5,10 +5,10 @@ XyricSphere is a standalone npm workspace with the same technology choices as Ne
 | Phase | Scope and acceptance criteria | Status |
 | --- | --- | --- |
 | 1. Foundation | Start the web and API independently. Apply the first Drizzle migration to a dedicated database. Verify readiness and production builds. | Complete |
-| 2. Identity and employees | Add login, Redis sessions, role permissions, employee and department records, and audit logging. Verify server-side access controls before exposing business data. | Planned |
-| 3. Inventory and photos | Add category masters, serialized assets, consumables, filters, and item forms. Add a reusable photo workflow and private storage. Verify upload, preview, and access checks on an item record. | Planned |
+| 2. Identity and employees | Add login, Redis sessions, role permissions, employee and department records, and audit logging. | In progress. Login, role administration, and server audit are implemented. |
+| 3. Inventory and photos | Add category masters, serialized assets, consumables, filters, and item forms. | In progress. Shared catalogue creation, default categories, and private attachments on items and stock movements are implemented. |
 | 4. Assignments and returns | Add handover forms, employee allocation history, assignment and return photos, and disposition tracking. Verify that concurrent requests cannot double-assign an asset or over-return an item. | Planned |
-| 5. Receipts and consumption | Add purchase receipts, consumable issuance, stock movements, and low-stock notifications. Verify stock updates are transactional and repeated posting is idempotent. | Planned |
+| 5. Receipts and consumption | Add purchase receipts, consumable issuance, stock movements, and low-stock notifications. | In progress. Shared receipts and basic consumable issues use transactional, idempotent posting. |
 | 6. Maintenance and clearance | Add maintenance history, employee clearance, and photo evidence. Verify asset availability follows its lifecycle. | Planned |
 | 7. Reporting and release | Add live dashboards, charting, exports, backups, and deployment checks. Use background jobs for long-running imports, exports, and notifications. | Planned |
 

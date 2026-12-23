@@ -11,3 +11,5 @@ export function connectDatabase(connectionString: string) {
 
   return { pool, db: drizzle(pool, { schema }) };
 }
+
+export { schema };

@@ -2,7 +2,7 @@
 
 XyricSphere is a standalone HR inventory and office asset management application for equipment, consumables, employee assignments, returns, and stock movements.
 
-The Next.js app currently runs an interactive prototype with sample inventory, employees, posting, stock reports, and photo attachments. Its demo records and photos are stored in this browser through IndexedDB. The separate Express API exposes health checks, backed by the initial PostgreSQL and Drizzle foundation. Production authentication, database-backed business records, and private photo storage remain in the roadmap.
+The Next.js app currently runs an interactive prototype with sample inventory, employees, posting, stock reports, and photo attachments. Its demo records and photos are stored in this browser through IndexedDB. The independent Express API also supports a shared workspace with Redis login, a PostgreSQL catalogue, stock posting, server audit history, and private attachments when S3-compatible storage is configured. See [Shared workspace](docs/shared-workspace.md) for setup and the workflows available in each mode.
 
 ## Start here
 
@@ -18,5 +18,6 @@ The Next.js app currently runs an interactive prototype with sample inventory, e
 | [Project brief](PROJECT-BRIEF.md) | Business requirements, roles, and inventory workflows |
 | [Roadmap](ROADMAP.md) | Delivery phases, acceptance criteria, and current status |
 | [Photo attachments](docs/photo-attachments.md) | Planned Add Photo behavior and acceptance tests |
-| [Prototype audit](docs/prototype-audit.md) | Available record details and gaps against the brief |
+| [Prototype audit](docs/prototype-audit.md) | Fixed issues and remaining gaps against the brief |
+| [Shared workspace](docs/shared-workspace.md) | PostgreSQL, Redis, account provisioning, and live workflow setup |
 | [Operations runbook](docs/operations.md) | Build, deployment handoff, migration, and troubleshooting |

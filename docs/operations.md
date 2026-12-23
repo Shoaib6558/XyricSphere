@@ -1,6 +1,6 @@
 # Operations runbook
 
-The current build is a development foundation. The release checklist below records what must be implemented and verified before XyricSphere handles real employee or inventory data.
+The demo and shared inventory slice support local development and testing. See [shared workspace setup](shared-workspace.md) for PostgreSQL, Redis, and optional private storage. The release checklist covers the remaining deployment and workflow verification.
 
 ## Build and smoke test
 
@@ -44,7 +44,7 @@ Open the web page and run the [API smoke checks](api.md#smoke-checks). The [deve
 
 ## Production release checklist
 
-- Implement and verify login, session protection, role enforcement, request validation, and audit history before exposing business routes.
+- Verify login, session protection, role enforcement, request validation, and audit history for each workflow moved into the shared workspace.
 - Provision HTTPS and secret injection. Keep PostgreSQL, Redis, and object storage private and scope their service permissions to XyricSphere.
 - Establish log redaction, health monitoring, database and attachment retention, and tested backups and restores.
 - Verify authorization, concurrent stock actions, idempotent posting, photo access and upload failures, and operational recovery with synthetic data.

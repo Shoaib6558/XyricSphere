@@ -4,6 +4,7 @@ import {
   ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
   Check, ChevronRight, ClipboardList, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dashboard } from "./dashboard";
 import { employeeFields, entryFields, itemFields, readRecordDetails } from "./details";
@@ -396,7 +397,7 @@ export function Prototype() {
           )}
           {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
           {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} />}
-          <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser.</p>
+          <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>
         </main>
       </div>
 

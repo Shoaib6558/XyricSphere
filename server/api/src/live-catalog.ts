@@ -1,0 +1,123 @@
+import { asc, desc, eq, sql } from "drizzle-orm";
+import { connectDatabase, schema } from "@xyric-sphere/db";
+import { z } from "zod";
+
+type Database = ReturnType<typeof connectDatabase>["db"];
+export const roles = schema.accountRole.enumValues;
+export const accountView = {
+  id: schema.accounts.id,
+  email: schema.accounts.email,
+  displayName: schema.accounts.displayName,
+  role: schema.accounts.role,
+};
+
+const item = schema.inventoryItems;
+const category = schema.inventoryCategories;
+const movement = schema.stockMovements;
+const audit = schema.auditEvents;
+const signedQuantity = sql`case when ${movement.kind} = 'receipt' then ${movement.quantity} else -${movement.quantity} end`;
+
+export const newItem = z.object({
+  name: z.string().trim().min(1).max(100),
+  categoryId: z.uuid(),
+  kind: z.enum(schema.inventoryKind.enumValues),
+}).strict();
+
+export const newMovement = z.object({
+  itemId: z.uuid(),
+  idempotencyKey: z.uuid(),
+  kind: z.enum(schema.stockMovementKind.enumValues),
+  quantity: z.number().int().min(1).max(100000),
+  postingDate: z.iso.date(),
+  reference: z.string().trim().min(1).max(100),
+}).strict();
+
+export class Conflict extends Error {}
+
+export async function assertStockWriter(tx: Parameters<Parameters<Database["transaction"]>[0]>[0], actorId: string) {
+  const [account] = await tx.select({ role: schema.accounts.role }).from(schema.accounts)
+    .where(eq(schema.accounts.id, actorId)).for("share");
+  if (account?.role !== "super_admin" && account?.role !== "inventory_manager") {
+    throw new Conflict("Your role no longer permits stock changes.");
+  }
+}
+
+export function liveCatalog(db: Database) {
+  return {
+    categories: () => db.select({ id: category.id, name: category.name }).from(category).orderBy(asc(category.name)).limit(100),
+    async list(page: number) {
+      const pageSize = 50;
+      const rows = await db.select({
+        id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name,
+        available: sql<number>`coalesce(sum(${signedQuantity}), 0)`.mapWith(Number),
+      }).from(item).innerJoin(category, eq(item.categoryId, category.id))
+        .leftJoin(movement, eq(movement.itemId, item.id))
+        .groupBy(item.id, category.name).orderBy(asc(item.code))
+        .offset((page - 1) * pageSize).limit(pageSize + 1);
+      return { rows: rows.slice(0, pageSize), page, hasMore: rows.length > pageSize };
+    },
+    async add(input: z.infer<typeof newItem>, actorId: string) {
+      return db.transaction(async (tx) => {
+        await assertStockWriter(tx, actorId);
+        await tx.execute(sql`select pg_advisory_xact_lock(802459, 1)`);
+        const [validCategory] = await tx.select({ id: category.id }).from(category).where(eq(category.id, input.categoryId));
+        if (!validCategory) throw new Conflict("Choose an existing category.");
+        const [last] = await tx.select({
+          next: sql<string>`(coalesce(max(substring(${item.code} from 5)::numeric) filter (where ${item.code} ~ '^ITM-[0-9]+$'), 0) + 1)::text`,
+        }).from(item);
+        const [created] = await tx.insert(item).values({ ...input, code: "ITM-" + last.next.padStart(3, "0") }).returning();
+        await tx.insert(audit).values({ actorId, subjectId: created.id, action: "inventory.created" });
+        return created;
+      });
+    },
+    async post(input: z.infer<typeof newMovement>, actorId: string) {
+      return db.transaction(async (tx) => {
+        await assertStockWriter(tx, actorId);
+        const [current] = await tx.select({ id: item.id, kind: item.kind }).from(item)
+          .where(eq(item.id, input.itemId)).for("update");
+        if (!current) throw new Conflict("Choose an existing inventory item.");
+        const [existing] = await tx.select().from(movement).where(eq(movement.idempotencyKey, input.idempotencyKey));
+        if (existing) {
+          if (existing.itemId !== input.itemId || existing.actorId !== actorId || existing.kind !== input.kind
+            || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference) {
+            throw new Conflict("This posting reference has already been used for a different request.");
+          }
+          return { entry: existing, replayed: true };
+        }
+        if (input.kind === "consumable_issue") {
+          if (current.kind !== "consumable") throw new Conflict("Choose a consumable item.");
+          const [balance] = await tx.select({ value: sql<number>`coalesce(sum(${signedQuantity}), 0)`.mapWith(Number) })
+            .from(movement).where(eq(movement.itemId, input.itemId));
+          if (input.quantity > balance.value) throw new Conflict("Available stock is " + balance.value + " units.");
+        }
+        const [entry] = await tx.insert(movement).values({ ...input, actorId }).onConflictDoNothing({
+          target: movement.idempotencyKey,
+        }).returning();
+        if (!entry) throw new Conflict("This posting reference is already in use.");
+        await tx.insert(audit).values({ actorId, subjectId: entry.id, action: "stock." + entry.kind });
+        return { entry, replayed: false };
+      });
+    },
+    history: () => db.select({
+      id: movement.id, code: item.code, item: item.name, action: movement.kind,
+      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference,
+    }).from(movement).innerJoin(item, eq(item.id, movement.itemId))
+      .orderBy(desc(movement.createdAt)).limit(50),
+    events: () => db.select({
+      id: audit.id, action: audit.action, subjectId: audit.subjectId, createdAt: audit.createdAt,
+      actor: schema.accounts.displayName,
+    }).from(audit).innerJoin(schema.accounts, eq(audit.actorId, schema.accounts.id)).orderBy(desc(audit.createdAt)).limit(100),
+    async changeRole(actorId: string, subjectId: string, role: typeof roles[number]) {
+      if (actorId === subjectId) throw new Conflict("Ask another administrator to update your own role.");
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(802459, 2)`);
+        const [actor] = await tx.select({ role: schema.accounts.role }).from(schema.accounts).where(eq(schema.accounts.id, actorId));
+        if (actor?.role !== "super_admin") throw new Conflict("Your administrator role has changed.");
+        const [subject] = await tx.update(schema.accounts).set({ role }).where(eq(schema.accounts.id, subjectId)).returning(accountView);
+        if (!subject) throw new Conflict("This account is unavailable.");
+        await tx.insert(audit).values({ actorId, subjectId, action: "account.role." + role });
+        return subject;
+      });
+    },
+  };
+}
