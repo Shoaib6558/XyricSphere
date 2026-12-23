@@ -1,15 +1,7 @@
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
-import { connectDatabase, schema } from "@xyric-sphere/db";
+import { schema } from "@xyric-sphere/db";
+import { assertPermission, Conflict, type Actor, type Database } from "./live-access.js";
 import { z } from "zod";
-
-type Database = ReturnType<typeof connectDatabase>["db"];
-export const roles = schema.accountRole.enumValues;
-export const accountView = {
-  id: schema.accounts.id,
-  email: schema.accounts.email,
-  displayName: schema.accounts.displayName,
-  role: schema.accounts.role,
-};
 
 const item = schema.inventoryItems;
 const category = schema.inventoryCategories;
@@ -45,18 +37,9 @@ export const newMovement = z.object({
   ...unitCostFields,
 }).strict().refine(pairedCost).refine((input) => input.kind === "receipt" || input.unitCostMinor === undefined);
 
-export class Conflict extends Error {}
-
-export async function assertStockWriter(tx: Parameters<Parameters<Database["transaction"]>[0]>[0], actorId: string) {
-  const [account] = await tx.select({ role: schema.accounts.role }).from(schema.accounts)
-    .where(eq(schema.accounts.id, actorId)).for("share");
-  if (account?.role !== "super_admin" && account?.role !== "inventory_manager") {
-    throw new Conflict("Your role no longer permits stock changes.");
-  }
-}
-
-export function liveCatalog(db: Database) {
-  const costedReceipt = sql`from ${movement} as priced where priced."itemId" = ${item.id}
+export function liveCatalog(db: Database, organizationId: string) {
+  const scope = (table: typeof item | typeof category | typeof movement | typeof audit) => eq(table.organizationId, organizationId);
+  const costedReceipt = sql`from ${movement} as priced where priced."itemId" = ${item.id} and priced."organizationId" = ${item.organizationId}
     and priced.kind = 'receipt' and priced."unitCostMinor" is not null
     order by priced."postingDate" desc, priced."createdAt" desc, priced.id desc limit 1`;
   const available = sql<number>`coalesce(sum(${signedQuantity}), 0)`;
@@ -65,23 +48,24 @@ export function liveCatalog(db: Database) {
 
   return {
     categories: () => db.select({ id: category.id, name: category.name, parentId: category.parentId })
-      .from(category).orderBy(asc(category.name)).limit(1000),
-    async addCategory(input: z.infer<typeof newCategory>, actorId: string) {
+      .from(category).where(scope(category)).orderBy(asc(category.name)).limit(1000),
+    async addCategory(input: z.infer<typeof newCategory>, actor: Actor) {
       return db.transaction(async (tx) => {
-        await assertStockWriter(tx, actorId);
-        await tx.execute(sql`select pg_advisory_xact_lock(802459, 1)`);
+        await assertPermission(tx, actor, "catalogue.write");
+        await tx.execute(sql`select pg_advisory_xact_lock(802459, hashtext(${organizationId}))`);
         if (input.parentId) {
           const [parent] = await tx.select({ id: category.id }).from(category)
-            .where(and(eq(category.id, input.parentId), isNull(category.parentId)));
+            .where(and(scope(category), eq(category.id, input.parentId), isNull(category.parentId)));
           if (!parent) throw new Conflict("Choose a main category.");
         }
         const [duplicate] = await tx.select({ id: category.id }).from(category).where(and(
+          scope(category),
           sql`lower(${category.name}) = lower(${input.name})`,
           input.parentId ? eq(category.parentId, input.parentId) : isNull(category.parentId),
         ));
         if (duplicate) throw new Conflict("A category with that name already exists at this level.");
-        const [created] = await tx.insert(category).values(input).returning();
-        await tx.insert(audit).values({ actorId, subjectId: created.id, action: "category.created" });
+        const [created] = await tx.insert(category).values({ ...input, organizationId }).returning();
+        await tx.insert(audit).values({ organizationId, actorId: actor.id, subjectId: created.id, action: "category.created" });
         return created;
       });
     },
@@ -89,7 +73,7 @@ export function liveCatalog(db: Database) {
       const stock = db.select({
         categoryId: item.categoryId, kind: item.kind,
         currency: currency.as("valuation_currency"), unitCost: unitCost.as("valuation_unit_cost"), available: available.as("valuation_available"),
-      }).from(item).leftJoin(movement, eq(movement.itemId, item.id)).groupBy(item.id).as("current_inventory");
+      }).from(item).leftJoin(movement, and(scope(movement), eq(movement.itemId, item.id))).where(scope(item)).groupBy(item.id).as("current_inventory");
       return db.select({
         categoryId: stock.categoryId, kind: stock.kind, currency: stock.currency,
         units: sql<string>`sum(${stock.available})::text`,
@@ -101,14 +85,15 @@ export function liveCatalog(db: Database) {
       const pageSize = 50;
       const terms = search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const lookup = sql`lower(concat_ws(' ', ${item.name}, ${item.code}, ${category.name},
-        (select root.name from inventory_categories as root where root.id = ${category.parentId})))`;
+        (select root.name from inventory_categories as root where root.id = ${category.parentId} and root."organizationId" = ${category.organizationId})))`;
       const searchConditions = terms.map((term) => sql`strpos(${lookup}, ${term}) > 0`);
       const rows = await db.select({
         id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name, categoryId: item.categoryId,
         available: available.mapWith(Number), unitCostMinor: unitCost.mapWith(Number), currency,
-      }).from(item).innerJoin(category, eq(item.categoryId, category.id))
-        .leftJoin(movement, eq(movement.itemId, item.id))
+      }).from(item).innerJoin(category, and(scope(category), eq(item.categoryId, category.id)))
+        .leftJoin(movement, and(scope(movement), eq(movement.itemId, item.id)))
         .where(and(
+          scope(item),
           main ? or(eq(category.id, main), eq(category.parentId, main)) : undefined,
           sub ? eq(category.id, sub) : undefined,
           kind ? eq(item.kind, kind) : undefined,
@@ -118,29 +103,29 @@ export function liveCatalog(db: Database) {
         .offset((page - 1) * pageSize).limit(pageSize + 1);
       return { rows: rows.slice(0, pageSize), page, hasMore: rows.length > pageSize };
     },
-    async add(input: z.infer<typeof newItem>, actorId: string) {
+    async add(input: z.infer<typeof newItem>, actor: Actor) {
       return db.transaction(async (tx) => {
-        await assertStockWriter(tx, actorId);
-        await tx.execute(sql`select pg_advisory_xact_lock(802459, 1)`);
-        const [validCategory] = await tx.select({ id: category.id }).from(category).where(eq(category.id, input.categoryId));
+        await assertPermission(tx, actor, "catalogue.write");
+        await tx.execute(sql`select pg_advisory_xact_lock(802459, hashtext(${organizationId}))`);
+        const [validCategory] = await tx.select({ id: category.id }).from(category).where(and(scope(category), eq(category.id, input.categoryId)));
         if (!validCategory) throw new Conflict("Choose an existing category.");
         const [last] = await tx.select({
           next: sql<string>`(coalesce(max(substring(${item.code} from 5)::numeric) filter (where ${item.code} ~ '^ITM-[0-9]+$'), 0) + 1)::text`,
-        }).from(item);
-        const [created] = await tx.insert(item).values({ ...input, code: "ITM-" + last.next.padStart(3, "0") }).returning();
-        await tx.insert(audit).values({ actorId, subjectId: created.id, action: "inventory.created" });
+        }).from(item).where(scope(item));
+        const [created] = await tx.insert(item).values({ ...input, organizationId, code: "ITM-" + last.next.padStart(3, "0") }).returning();
+        await tx.insert(audit).values({ organizationId, actorId: actor.id, subjectId: created.id, action: "inventory.created" });
         return created;
       });
     },
-    async post(input: z.infer<typeof newMovement>, actorId: string) {
+    async post(input: z.infer<typeof newMovement>, actor: Actor) {
       return db.transaction(async (tx) => {
-        await assertStockWriter(tx, actorId);
+        await assertPermission(tx, actor, "stock.post");
         const [current] = await tx.select({ id: item.id, kind: item.kind }).from(item)
-          .where(eq(item.id, input.itemId)).for("update");
+          .where(and(scope(item), eq(item.id, input.itemId))).for("update");
         if (!current) throw new Conflict("Choose an existing inventory item.");
-        const [existing] = await tx.select().from(movement).where(eq(movement.idempotencyKey, input.idempotencyKey));
+        const [existing] = await tx.select().from(movement).where(and(scope(movement), eq(movement.idempotencyKey, input.idempotencyKey)));
         if (existing) {
-          if (existing.itemId !== input.itemId || existing.actorId !== actorId || existing.kind !== input.kind
+          if (existing.itemId !== input.itemId || existing.actorId !== actor.id || existing.kind !== input.kind
             || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference
             || (existing.unitCostMinor ?? undefined) !== input.unitCostMinor || (existing.currency ?? undefined) !== input.currency) {
             throw new Conflict("This posting reference has already been used for a different request.");
@@ -150,37 +135,26 @@ export function liveCatalog(db: Database) {
         if (input.kind === "consumable_issue") {
           if (current.kind !== "consumable") throw new Conflict("Choose a consumable item.");
           const [balance] = await tx.select({ value: sql<number>`coalesce(sum(${signedQuantity}), 0)`.mapWith(Number) })
-            .from(movement).where(eq(movement.itemId, input.itemId));
+            .from(movement).where(and(scope(movement), eq(movement.itemId, input.itemId)));
           if (input.quantity > balance.value) throw new Conflict("Available stock is " + balance.value + " units.");
         }
-        const [entry] = await tx.insert(movement).values({ ...input, actorId }).onConflictDoNothing({
-          target: movement.idempotencyKey,
+        const [entry] = await tx.insert(movement).values({ ...input, organizationId, actorId: actor.id }).onConflictDoNothing({
+          target: [movement.organizationId, movement.idempotencyKey],
         }).returning();
         if (!entry) throw new Conflict("This posting reference is already in use.");
-        await tx.insert(audit).values({ actorId, subjectId: entry.id, action: "stock." + entry.kind });
+        await tx.insert(audit).values({ organizationId, actorId: actor.id, subjectId: entry.id, action: "stock." + entry.kind });
         return { entry, replayed: false };
       });
     },
     history: () => db.select({
       id: movement.id, code: item.code, item: item.name, action: movement.kind,
       quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference,
-    }).from(movement).innerJoin(item, eq(item.id, movement.itemId))
+    }).from(movement).innerJoin(item, and(scope(item), eq(item.id, movement.itemId))).where(scope(movement))
       .orderBy(desc(movement.createdAt)).limit(50),
     events: () => db.select({
       id: audit.id, action: audit.action, subjectId: audit.subjectId, createdAt: audit.createdAt,
       actor: schema.accounts.displayName,
-    }).from(audit).innerJoin(schema.accounts, eq(audit.actorId, schema.accounts.id)).orderBy(desc(audit.createdAt)).limit(100),
-    async changeRole(actorId: string, subjectId: string, role: typeof roles[number]) {
-      if (actorId === subjectId) throw new Conflict("Ask another administrator to update your own role.");
-      return db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(802459, 2)`);
-        const [actor] = await tx.select({ role: schema.accounts.role }).from(schema.accounts).where(eq(schema.accounts.id, actorId));
-        if (actor?.role !== "super_admin") throw new Conflict("Your administrator role has changed.");
-        const [subject] = await tx.update(schema.accounts).set({ role }).where(eq(schema.accounts.id, subjectId)).returning(accountView);
-        if (!subject) throw new Conflict("This account is unavailable.");
-        await tx.insert(audit).values({ actorId, subjectId, action: "account.role." + role });
-        return subject;
-      });
-    },
+    }).from(audit).innerJoin(schema.accounts, and(eq(schema.accounts.organizationId, organizationId), eq(audit.actorId, schema.accounts.id)))
+      .where(scope(audit)).orderBy(desc(audit.createdAt)).limit(100),
   };
 }

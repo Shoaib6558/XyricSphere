@@ -1,11 +1,10 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { connectDatabase, schema } from "@xyric-sphere/db";
+import { schema } from "@xyric-sphere/db";
 import { createHash, randomUUID } from "node:crypto";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
-import { assertStockWriter, Conflict } from "./live-catalog.js";
+import { assertPermission, Conflict, type Actor, type Database } from "./live-access.js";
 
-type Database = ReturnType<typeof connectDatabase>["db"];
 const attachment = schema.mediaAttachments;
 const publicFields = {
   id: attachment.id, filename: attachment.filename, mimeType: attachment.mimeType, bytes: attachment.bytes, createdAt: attachment.createdAt,
@@ -35,11 +34,12 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
   }
 
   return {
-    async list(target: MediaTarget) {
-      return db.select(publicFields).from(attachment).where(parent(target)).orderBy(asc(attachment.createdAt)).limit(5);
+    async list(organizationId: string, target: MediaTarget) {
+      return db.select(publicFields).from(attachment).where(and(eq(attachment.organizationId, organizationId), parent(target))).orderBy(asc(attachment.createdAt)).limit(5);
     },
-    async save(target: MediaTarget, input: { id: string; actorId: string; filename: string; mimeType: string; body: Buffer }) {
-      const { id, actorId, filename, mimeType, body } = input;
+    async save(target: MediaTarget, input: { id: string; actor: Actor; filename: string; mimeType: string; body: Buffer }) {
+      const { id, actor, filename, mimeType, body } = input;
+      const { organizationId, id: actorId } = actor;
       const detected = await fileTypeFromBuffer(body).catch(() => undefined);
       if (!detected || detected.mime !== mimeType || !mediaTypes.includes(mimeType) || (target.type === "item" && mimeType === "application/pdf")) {
         throw new Conflict("Choose a valid JPG, PNG, or WebP photo. Stock records also accept PDF documents.");
@@ -49,13 +49,13 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
       let attemptedUpload = false;
       try {
         return await db.transaction(async (tx) => {
-          await assertStockWriter(tx, actorId);
+          await assertPermission(tx, actor, "attachment.write");
           const table = target.type === "item" ? schema.inventoryItems : schema.stockMovements;
-          const [linked] = await tx.select({ id: table.id }).from(table).where(eq(table.id, target.id)).for("update");
+          const [linked] = await tx.select({ id: table.id }).from(table).where(and(eq(table.organizationId, organizationId), eq(table.id, target.id))).for("update");
           if (!linked) throw new Conflict("The linked record is unavailable.");
           const [existing] = await tx.select({
             ...publicFields, itemId: attachment.itemId, movementId: attachment.movementId, checksum: attachment.checksum, actorId: attachment.actorId,
-          }).from(attachment).where(eq(attachment.id, id));
+          }).from(attachment).where(and(eq(attachment.organizationId, organizationId), eq(attachment.id, id)));
           if (existing) {
             const linkedId = target.type === "item" ? existing.itemId : existing.movementId;
             if (linkedId !== target.id || existing.checksum !== checksum || existing.filename !== filename || existing.actorId !== actorId) {
@@ -64,18 +64,18 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
             const { itemId: _item, movementId: _movement, checksum: _checksum, actorId: _actor, ...record } = existing;
             return { record, replayed: true };
           }
-          const records = await tx.select({ id: attachment.id }).from(attachment).where(parent(target)).limit(5);
+          const records = await tx.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.organizationId, organizationId), parent(target))).limit(5);
           if (records.length >= 5) throw new Conflict("Each record can have up to five attachments.");
           attemptedUpload = true;
           await client.send(new PutObjectCommand({
             Bucket: bucket, Key: objectKey, Body: body, ContentType: mimeType, CacheControl: "private, no-store",
           }), { abortSignal: AbortSignal.timeout(6000) });
           const [record] = await tx.insert(attachment).values({
-            id, objectKey, filename, mimeType, actorId, checksum, bytes: body.length,
+            id, organizationId, objectKey, filename, mimeType, actorId, checksum, bytes: body.length,
             ...(target.type === "item" ? { itemId: target.id } : { movementId: target.id }),
-          }).onConflictDoNothing({ target: attachment.id }).returning(publicFields);
+          }).onConflictDoNothing({ target: [attachment.organizationId, attachment.id] }).returning(publicFields);
           if (!record) throw new Conflict("This attachment request is already in use.");
-          await tx.insert(schema.auditEvents).values({ actorId, subjectId: id, action: "attachment.added" });
+          await tx.insert(schema.auditEvents).values({ organizationId, actorId, subjectId: id, action: "attachment.added" });
           return { record, replayed: false };
         });
       } catch (error) {
@@ -83,15 +83,15 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
           // A connection failure during COMMIT can hide a successful transaction.
           // Only remove the object after confirming it was not registered.
           try {
-            const [stored] = await db.select({ id: attachment.id }).from(attachment).where(eq(attachment.objectKey, objectKey));
+            const [stored] = await db.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.organizationId, organizationId), eq(attachment.objectKey, objectKey)));
             if (!stored) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }), { abortSignal: AbortSignal.timeout(5000) });
           } catch { console.error("An attachment may need object storage reconciliation."); }
         }
         throw error;
       }
     },
-    async read(id: string) {
-      const [media] = await db.select().from(attachment).where(eq(attachment.id, id));
+    async read(organizationId: string, id: string) {
+      const [media] = await db.select().from(attachment).where(and(eq(attachment.organizationId, organizationId), eq(attachment.id, id)));
       if (!media) return undefined;
       const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: media.objectKey }), { abortSignal: AbortSignal.timeout(6000) });
       if (response.ContentLength !== media.bytes || !response.Body) throw new Error("Stored attachment metadata does not match.");

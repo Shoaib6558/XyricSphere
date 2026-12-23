@@ -2,7 +2,7 @@
 
 ## Current schema
 
-The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Six tables serve the single-organization shared workspace today.
+The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Ten tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records.
 
 ```mermaid
 erDiagram
@@ -16,7 +16,7 @@ erDiagram
   STOCK_MOVEMENTS o|--o{ MEDIA_ATTACHMENTS : owns
 ```
 
-Each attachment references exactly one parent item or movement. The stock ledger has positive quantities, a unique idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes and account emails are currently unique across the installation. Category names are unique within their parent, with a separate unique rule for main categories.
+Each attachment references exactly one parent item or movement. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
 
 ## Target ERD
 

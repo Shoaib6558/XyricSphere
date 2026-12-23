@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, role administration, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, organization, branch and location setup, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -19,7 +19,7 @@ $env:XYRIC_SESSION_SECRET = [System.Net.NetworkCredential]::new('', $xyricSessio
 
 Use a randomly generated secret of at least 32 bytes from your secret manager. Session configuration and database credentials belong in the API terminal.
 
-3. Apply migrations, build the API, and use an operator shell to create your first administrator. The migrations install the default main categories and subcategories.
+3. Apply migrations, build the API, and use an operator shell to create your first administrator. The migrations install default main categories and subcategories for Default Organization. Additional organizations start with an empty catalogue.
 
 ```powershell
 npm.cmd run db:migrate
@@ -33,7 +33,11 @@ npm.cmd run account:create --workspace @xyric-sphere/api
 Remove-Item Env:XYRIC_ACCOUNT_PASSWORD
 ```
 
-Use the same command with another email and role to create more accounts. Existing email addresses are rejected.
+Use the same operator command with another email and role to create more accounts. Existing installations and accounts stay in the organization named **Default Organization** until an administrator renames it.
+
+- To provision an account in an existing organization, provide its UUID through `XYRIC_ACCOUNT_ORGANIZATION_ID`. Omit this setting to use Default Organization.
+- To provision a new organization, provide `XYRIC_NEW_ORGANIZATION_NAME` instead and set `XYRIC_ACCOUNT_ROLE` to `super_admin`. The organization, roles and first account commit together. The command reports the organization UUID.
+- Each account has one organization and a globally unique login email. Configure organization details, branches and locations in the web workspace. Account provisioning remains an operator command.
 
 4. In the API terminal, run `npm.cmd run dev:api`. In a second terminal, run `npm.cmd run dev:web`. Sign in at [the shared workspace](http://127.0.0.1:3100/shared-workspace).
 
@@ -48,7 +52,7 @@ Use the same command with another email and role to create more accounts. Existi
 | `XYRIC_API_ORIGIN` | Next.js configuration | Destination of the same-origin API rewrite. Defaults to `http://127.0.0.1:4100`. Set before a web build or development startup. |
 | `API_HOST`, `API_PORT` | API | Default listen address and port are `127.0.0.1` and `4100` |
 
-For hosted environments, keep PostgreSQL and Redis private, terminate HTTPS at your trusted web proxy, and use a dedicated runtime database role without migration ownership. The runtime role needs insert and select access to stock movements and audit entries. Only the deployment role needs schema-change permissions. The current configuration models a single organization per deployment.
+For hosted environments, keep PostgreSQL and Redis private, terminate HTTPS at your trusted web proxy, and use a dedicated runtime database role without migration ownership. The runtime role needs insert and select access to stock movements and audit entries. Only the deployment role needs schema-change permissions. The migrated API scopes business records to the organization on the current account. Apply the Phase 2 migration before starting the updated service.
 
 ## Optional private attachments
 
@@ -68,11 +72,11 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 
 ## Role and workflow boundaries
 
-- Super administrators manage account roles and read server audit history. Provision new accounts from the operator CLI.
-- Inventory managers and super administrators can create categories and catalogue items, post receipts, and post consumable issues.
+- Super Administrators manage account roles and role permissions for their own organization. An administrator can ask a second administrator to change their role. Administrator permissions are fixed.
+- Inventory Manager starts with inventory reading, catalogue writing, stock posting, and attachment writing. HR Manager, HR Officer, Procurement Officer, Finance Manager, Department Manager, and Management Viewer start with inventory reading. Organizational management and audit access can be granted independently. Inventory writes require inventory reading.
+- Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Account permissions apply at organization level. Branch-specific employee and asset permissions depend on those records being linked to locations in later phases.
 - The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
-- HR managers and viewers can read the shared catalogue and recent stock movements.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
 - Shared employee records, asset assignments and returns, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.
 
-Reference implementation guidance comes from the [Express session documentation](https://expressjs.com/en/resources/middleware/session/) and the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+Reference implementation guidance comes from the [Express session documentation](https://expressjs.com/en/resources/middleware/session/) the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), and the [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).

@@ -23,26 +23,41 @@ With a dedicated empty database and `DATABASE_URL` set before API startup, expec
 
 ## Shared workspace endpoints
 
-These routes are enabled when database, Redis, session secret, and web origin are configured. The browser calls them through the same-origin Next.js rewrite. Requests that change data require the configured `Origin` and an `application/json` body. The API uses the session cookie for identity and reads the current account role for authorization.
+These routes are enabled when database, Redis, session secret, and web origin are configured. The browser calls them through the same-origin Next.js rewrite. Requests that change data require the configured `Origin` and an `application/json` body. The API uses the session cookie for identity and reads the current organization, account role and permissions for each authenticated request.
 
 | Method and path | Access | Behavior |
 | --- | --- | --- |
 | `POST /api/v1/live/session` | Public | Sign in with email and password |
 | `GET /api/v1/live/session` | Signed in | Read the current account |
 | `DELETE /api/v1/live/session` | Session cookie | End the session |
-| `GET /api/v1/live/categories` | Signed in | List catalogue categories and parent IDs |
-| `POST /api/v1/live/categories` | Inventory manager or administrator | Create a main category from `name`, or include `parentId` to create a subcategory |
-| `GET /api/v1/live/valuation` | Signed in | Return held quantities and value in minor units by category, tracking type, and currency |
-| `GET /api/v1/live/items?page=1` | Signed in | Browse up to 50 items per page with quantity and reference cost. Optional `main` and `sub` parameters take category IDs, `kind` filters tracking type, and `search` matches item codes, names, and categories before pagination. |
-| `POST /api/v1/live/items` | Inventory manager or administrator | Create an item from `name`, `categoryId`, and `kind`. Optionally include `unitCostMinor` and `currency` together. |
-| `GET /api/v1/live/movements` | Signed in | List the latest 50 posted stock movements |
-| `POST /api/v1/live/movements` | Inventory manager or administrator | Post a receipt or consumable issue from `itemId`, `kind`, `quantity`, `postingDate`, `reference`, and a UUID `idempotencyKey` |
+| `GET /api/v1/live/categories` | Inventory read | List catalogue categories and parent IDs |
+| `POST /api/v1/live/categories` | Catalogue write | Create a main category from `name`, or include `parentId` to create a subcategory |
+| `GET /api/v1/live/valuation` | Inventory read | Return held quantities and value in minor units by category, tracking type, and currency |
+| `GET /api/v1/live/items?page=1` | Inventory read | Browse up to 50 items per page with quantity and reference cost. Optional `main` and `sub` parameters take category IDs, `kind` filters tracking type, and `search` matches item codes, names, and categories before pagination. |
+| `POST /api/v1/live/items` | Catalogue write | Create an item from `name`, `categoryId`, and `kind`. Optionally include `unitCostMinor` and `currency` together. |
+| `GET /api/v1/live/movements` | Inventory read | List the latest 50 posted stock movements |
+| `POST /api/v1/live/movements` | Stock post | Post a receipt or consumable issue from `itemId`, `kind`, `quantity`, `postingDate`, `reference`, and a UUID `idempotencyKey` |
 | `GET /api/v1/live/accounts` | Administrator | List user accounts and roles |
 | `PATCH /api/v1/live/accounts/:id/role` | Administrator | Update another account using `role` |
-| `GET /api/v1/live/audit` | Administrator | Read the latest 100 audit events |
+| `GET /api/v1/live/audit` | Audit read | Read the latest 100 audit events |
+
+### Organization and permissions
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/live/organization` | Signed in | Read the account's organization and its branch and location directory |
+| `PATCH /api/v1/live/organization` | Organization manage | Rename with `{ name }` |
+| `POST /api/v1/live/organization/branches` | Organization manage | Create a branch with `{ name }` and allocate a stable code |
+| `PATCH /api/v1/live/organization/branches/:id` | Organization manage | Rename a branch in the current organization |
+| `POST /api/v1/live/organization/locations` | Organization manage | Create a location with `{ name, branchId }` and allocate a stable code |
+| `PATCH /api/v1/live/organization/locations/:id` | Organization manage | Update a location and its branch within the current organization |
+| `GET /api/v1/live/roles` | Super Administrator | List the organization's eight roles and configurable permission labels |
+| `PATCH /api/v1/live/roles/:key/permissions` | Super Administrator | Replace one role's permission set with `{ permissions: [] }`. Granting an inventory write requires inventory reading. |
+
+The session response includes `organizationId`, `organizationName`, `roleName`, and the current `permissions`. Request bodies never select the organization. Admin role and permission changes are audited. Protected object requests use the caller's organization scope even when the caller supplies a valid UUID.
 
 Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include `unitCostMinor` and `currency` together. The latest priced receipt sets the reference cost, with the catalogue unit cost as fallback. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
 
 ### Private record attachments
 
-With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item` or `movement`. Inventory managers and administrators can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Signed-in roles can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item` or `movement`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.

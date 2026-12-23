@@ -13,3 +13,5 @@ export function connectDatabase(connectionString: string) {
 }
 
 export { schema };
+
+export * from "./access.js";

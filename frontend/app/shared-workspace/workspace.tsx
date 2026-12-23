@@ -9,20 +9,20 @@ import { categoryPath, mainCategories } from "../prototype/categories";
 import { CategoryFields } from "../prototype/category-fields";
 import { moneyLabel } from "../prototype/valuation";
 import { SharedValuation, type SharedValue } from "./valuation";
+import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
 import { Badge, card, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
 
 const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "" };
 
-const roles = { super_admin: "Super administrator", hr_manager: "HR manager", inventory_manager: "Inventory manager", viewer: "Viewer" };
-type Role = keyof typeof roles;
-type Account = { id: string; email: string; displayName: string; role: Role };
+type Account = { id: string; email: string; displayName: string; role: string };
+type Session = Account & { organizationId: string; organizationName: string; roleName: string; permissions: string[] };
 type Category = { id: string; name: string; parentId?: string | null };
 type Item = { id: string; code: string; name: string; category: string; categoryId: string; kind: "fixed_asset" | "consumable"; available: number; unitCostMinor?: number | null; currency?: string | null };
 type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
 type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
-type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[] };
+type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[]; organization: Organization; directory?: RoleDirectory };
 
 class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -54,7 +54,7 @@ function unitCost(price: FormDataEntryValue | undefined, currency: FormDataEntry
 }
 
 export function SharedWorkspace() {
-  const [account, setAccount] = useState<Account>();
+  const [account, setAccount] = useState<Session>();
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -74,29 +74,32 @@ export function SharedWorkspace() {
     setError(error instanceof Error ? error.message : "The shared service is unavailable.");
   }
 
-  async function readData(user: Account, page = 1, filters = catalogueFilter) {
+  async function readData(user: Session, page = 1, filters = catalogueFilter) {
     const query = new URLSearchParams({ page: String(page) });
     if (filters.main) query.set("main", filters.main);
     if (filters.sub) query.set("sub", filters.sub);
     if (filters.search) query.set("search", filters.search);
     if (filters.kind) query.set("kind", filters.kind);
-    const [items, categories, movements, accounts, audit, capabilities, valuation] = await Promise.all([
-      request<ItemPage>("/items?" + query.toString()),
-      request<Category[]>("/categories"),
-      request<Movement[]>("/movements"),
+    const canRead = user.permissions.includes("inventory.read");
+    const [items, categories, movements, accounts, audit, capabilities, valuation, organization, directory] = await Promise.all([
+      canRead ? request<ItemPage>("/items?" + query.toString()) : Promise.resolve({ rows: [], page: 1, hasMore: false }),
+      canRead ? request<Category[]>("/categories") : Promise.resolve([]),
+      canRead ? request<Movement[]>("/movements") : Promise.resolve([]),
       user.role === "super_admin" ? request<Account[]>("/accounts") : Promise.resolve([]),
-      user.role === "super_admin" ? request<AuditEvent[]>("/audit") : Promise.resolve([]),
+      user.permissions.includes("audit.read") ? request<AuditEvent[]>("/audit") : Promise.resolve([]),
       request<{ attachments: boolean }>("/capabilities"),
-      request<SharedValue[]>("/valuation"),
+      canRead ? request<SharedValue[]>("/valuation") : Promise.resolve([]),
+      request<Organization>("/organization"),
+      user.role === "super_admin" ? request<RoleDirectory>("/roles") : Promise.resolve(undefined),
     ]);
-    return { items, categories, movements, accounts, audit, attachments: capabilities.attachments, valuation };
+    return { items, categories, movements, accounts, audit, attachments: capabilities.attachments, valuation, organization, directory };
   }
 
   useEffect(() => {
     let mounted = true;
     async function initialize() {
       try {
-        const user = await request<Account>("/session");
+        const user = await request<Session>("/session");
         const workspace = await readData(user);
         if (mounted) { setAccount(user); setData(workspace); }
       } catch (error) {
@@ -110,20 +113,31 @@ export function SharedWorkspace() {
   }, []);
 
   async function run(action: () => Promise<void>) {
-    if (occupied.current) return;
+    if (occupied.current) return false;
     occupied.current = true;
     setBusy(true);
     setError("");
     setNotice("");
-    try { await action(); }
-    catch (error) { failure(error); }
+    try { await action(); return true; }
+    catch (error) {
+      failure(error);
+      if (error instanceof RequestError && error.status === 403 && account) {
+        try {
+          const current = await request<Session>("/session");
+          setData(await readData(current, data?.items.page));
+          setAccount(current);
+          if (!current.permissions.includes("inventory.read")) setAttachmentView(undefined);
+        } catch (refreshError) { failure(refreshError); }
+      }
+      return false;
+    }
     finally { occupied.current = false; setBusy(false); }
   }
 
   function signIn(event: FormEvent<HTMLFormElement>) {
     const body = formValues(event);
     void run(async () => {
-      const user = await request<Account>("/session", "POST", body);
+      const user = await request<Session>("/session", "POST", body);
       const workspace = await readData(user);
       setAccount(user);
       setData(workspace);
@@ -201,9 +215,23 @@ export function SharedWorkspace() {
     });
   }
 
+  function saveSettings(path: string, method: "POST" | "PATCH", body: object, message: string) {
+    if (!account) return Promise.resolve(false);
+    return run(async () => {
+      await request(path, method, body);
+      const updated = await request<Session>("/session");
+      setData(await readData(updated, data?.items.page));
+      setAccount(updated);
+      setNotice(message);
+    });
+  }
+
   const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
     && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movement.action === "receipt" ? "Receipt" : "Consumable issue")) ?? [];
-  const manages = account?.role === "super_admin" || account?.role === "inventory_manager";
+  const canRead = account?.permissions.includes("inventory.read");
+  const canEditCatalogue = account?.permissions.includes("catalogue.write");
+  const canPostStock = account?.permissions.includes("stock.post");
+  const canUpload = account?.permissions.includes("attachment.write");
 
   return (
     <>
@@ -236,11 +264,14 @@ export function SharedWorkspace() {
           </form>
         ) : data && (
           <>
-            <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{account.displayName}</strong><Badge>{roles[account.role]}</Badge></div>
+            <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{data.organization.name}</strong><span className="text-muted">{account.displayName}</span><Badge>{account.roleName}</Badge></div>
+            <OrganizationSettings organization={data.organization} editable={account.permissions.includes("organization.manage")} busy={busy} save={saveSettings} />
+            {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
+            {canRead && <>
             <SharedValuation categories={data.categories} rows={data.valuation} />
-            {manages && (
+            {(canEditCatalogue || canPostStock) && (
               <div className="grid gap-4 md:grid-cols-2">
-                <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className={card + " grid content-start gap-3 p-5"}>
+                {canEditCatalogue && <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className={card + " grid content-start gap-3 p-5"}>
                   <h2 id="create-catalogue-item" className="text-lg font-extrabold tracking-tight">Add catalogue item</h2>
                   <Field label="Item name"><input className={fieldClass} name="name" maxLength={100} required /></Field>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -254,10 +285,10 @@ export function SharedWorkspace() {
                     <Field label="Purchase price per unit"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
                     <Field label="Currency code"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
                   </div>
-                  {data.attachments && <Field label="Item photo"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp" /></Field>}
+                  {data.attachments && canUpload && <Field label="Item photo"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp" /></Field>}
                   <button className={primary} disabled={busy}>Add item</button>
-                </form>
-                <form onSubmit={postStock} aria-labelledby="post-shared-stock" className={card + " grid content-start gap-3 p-5"}>
+                </form>}
+                {canPostStock && <form onSubmit={postStock} aria-labelledby="post-shared-stock" className={card + " grid content-start gap-3 p-5"}>
                   <h2 id="post-shared-stock" className="text-lg font-extrabold tracking-tight">Post stock movement</h2>
                   <Field label="Inventory item">
                     <select className={fieldClass} name="itemId" defaultValue="" required>
@@ -275,12 +306,12 @@ export function SharedWorkspace() {
                     <Field label="Receipt unit cost"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
                     <Field label="Receipt currency"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
                   </div>
-                  {data.attachments && <Field label="Stock photo or PDF"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
+                  {data.attachments && canUpload && <Field label="Stock photo or PDF"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
                   <button className={primary} disabled={busy || !data.items.rows.length}>Post movement</button>
-                </form>
+                </form>}
               </div>
             )}
-            {manages && <details className={card + " p-4"}>
+            {canEditCatalogue && <details className={card + " p-4"}>
               <summary className="cursor-pointer font-semibold">Add main category or subcategory</summary>
               <form onSubmit={createCategory} aria-label="Add category" className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <Field label="Category name"><input name="name" className={fieldClass} maxLength={90} required /></Field>
@@ -347,37 +378,36 @@ export function SharedWorkspace() {
                   ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
                     onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
             </section>
-            {account.role === "super_admin" && (
-              <div className="grid gap-4 xl:grid-cols-2">
-                <section className={card + " p-5"}>
+            </>}
+            <div className="grid gap-4 xl:grid-cols-2">
+                {data.directory && <section className={card + " p-5"}>
                   <h2 className="mb-3 text-lg font-bold">Account roles</h2>
                   <ul className="divide-y divide-line">
                     {data.accounts.map((user) => <li className="py-3" key={user.id}>
                       <form className="flex flex-wrap items-center justify-between gap-2" onSubmit={(event) => changeRole(event, user.id)}>
                         <div><p className="text-sm font-semibold">{user.displayName}</p><p className="text-xs text-muted">{user.email}</p></div>
-                        {user.id === account.id ? <Badge>{roles[user.role]}</Badge> : <div className="flex items-center gap-2">
+                        {user.id === account.id ? <Badge>{account.roleName}</Badge> : <div className="flex items-center gap-2">
                           <select aria-label={"Role for " + user.displayName} name="role" className={fieldClass} defaultValue={user.role} key={user.role}>
-                            {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            {data.directory?.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
                           </select>
                           <button className={secondary} disabled={busy}>Save role</button>
                         </div>}
                       </form>
                     </li>)}
                   </ul>
-                </section>
-                <section className={card + " overflow-hidden"}>
+                </section>}
+                {account.permissions.includes("audit.read") && <section className={card + " overflow-hidden"}>
                   <h2 className="p-5 text-lg font-bold">Server audit history</h2>
                   <Table name="Server audit history" headers={["Action", "Actor", "Time"]}
                     rows={data.audit.map((event) => [event.action, event.actor, new Date(event.createdAt).toLocaleString()])} />
-                </section>
-              </div>
-            )}
+                </section>}
+            </div>
           </>
         )}
       </main>
       {attachmentView && account && (
         <SharedAttachments key={attachmentView.record.id} target={attachmentView.record} initial={attachmentView.pending}
-          canUpload={manages} onClose={() => setAttachmentView(undefined)} />
+          canUpload={Boolean(canUpload)} onClose={() => setAttachmentView(undefined)} />
       )}
     </>
   );

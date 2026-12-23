@@ -4,21 +4,26 @@ import { RedisStore as SessionStore } from "connect-redis";
 import { RedisStore as RateStore } from "rate-limit-redis";
 import { rateLimit } from "express-rate-limit";
 import { createClient } from "redis";
-import { asc, eq } from "drizzle-orm";
-import { connectDatabase, schema } from "@xyric-sphere/db";
+import { eq } from "drizzle-orm";
+import { permissionLabels, roles, schema, type Permission } from "@xyric-sphere/db";
 import { z } from "zod";
-import { accountView, Conflict, liveCatalog, newCategory, newItem, newMovement, roles } from "./live-catalog.js";
+import { liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.js";
 import { liveMedia, mediaTypes } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
+import { accountDirectory, Conflict, Forbidden, sessionAccount, type Database, type SessionAccount } from "./live-access.js";
+import { liveOrganization, locationRecord, namedRecord, roleGrants } from "./live-organization.js";
 
 declare module "express-session" {
   interface SessionData { accountId?: string }
 }
 
 type Config = NonNullable<ReturnType<typeof liveSettings>>;
-type Database = ReturnType<typeof connectDatabase>["db"];
-type Role = typeof roles[number];
+declare global {
+  namespace Express {
+    interface Locals { account: SessionAccount }
+  }
+}
 const mediaParent = z.object({ type: z.enum(["item", "movement"]), id: z.uuid() });
 
 function problem(response: Response, status: number, title: string) {
@@ -36,7 +41,8 @@ export function createLiveRedis(url: string) {
 
 export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedis>, config: Config, media?: ReturnType<typeof liveMedia>) {
   const router = express.Router();
-  const catalog = liveCatalog(db);
+  const organization = liveOrganization(db);
+  const catalog = (response: Response) => liveCatalog(db, response.locals.account.organizationId);
   const cookieName = config.secure ? "__Host-xyric.sid" : "xyric.sid";
   const cookie = { httpOnly: true, secure: config.secure, sameSite: "lax" as const, path: "/" };
 
@@ -74,15 +80,13 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   router.post("/session", limiter, async (request, response) => {
     const input = credentials.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter a valid email and password."); return; }
-    const [account] = await db.select({ ...accountView, passwordHash: schema.accounts.passwordHash })
-      .from(schema.accounts).where(eq(schema.accounts.email, input.data.email));
+    const [account] = await accountDirectory(db).where(eq(schema.accounts.email, input.data.email));
     const valid = await checkPassword(input.data.password, account?.passwordHash);
     if (!valid || !account) { problem(response, 401, "Email or password was not recognized."); return; }
     await new Promise<void>((resolve, reject) => request.session.regenerate((error) => error ? reject(error) : resolve()));
     request.session.accountId = account.id;
     await new Promise<void>((resolve, reject) => request.session.save((error) => error ? reject(error) : resolve()));
-    const { passwordHash: _passwordHash, ...publicAccount } = account;
-    response.json(publicAccount);
+    response.json(sessionAccount(account));
   });
 
   router.delete("/session", async (request, response) => {
@@ -93,31 +97,34 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   const access: RequestHandler = async (request, response, next) => {
     const id = request.session.accountId;
     if (!id) { problem(response, 401, "Sign in to continue."); return; }
-    const [account] = await db.select(accountView).from(schema.accounts).where(eq(schema.accounts.id, id));
+    const [account] = await accountDirectory(db).where(eq(schema.accounts.id, id));
     if (!account) { problem(response, 401, "Sign in to continue."); return; }
-    response.locals.account = account;
+    response.locals.account = sessionAccount(account);
     next();
   };
 
-  function allows(...allowed: Role[]): RequestHandler {
+  function allows(permission: Permission | "access.manage"): RequestHandler {
     return (_request, response, next) => {
-      if (!allowed.includes(response.locals.account.role)) { problem(response, 403, "This role cannot perform that action."); return; }
+      const account = response.locals.account;
+      const permitted = permission === "access.manage" ? account.role === "super_admin" : account.permissions.includes(permission);
+      if (!permitted) { problem(response, 403, "This role cannot perform that action."); return; }
       next();
     };
   }
 
-  const canManageStock = allows("super_admin", "inventory_manager");
-  const isAdmin = allows("super_admin");
+  const canReadInventory = allows("inventory.read");
+  const canManageOrganization = allows("organization.manage");
+  const isAdmin = allows("access.manage");
   router.use(access);
   router.get("/session", (_request, response) => { response.json(response.locals.account); });
-  router.get("/categories", async (_request, response) => { response.json(await catalog.categories()); });
-  router.post("/categories", canManageStock, async (request, response) => {
+  router.get("/categories", canReadInventory, async (_request, response) => { response.json(await catalog(response).categories()); });
+  router.post("/categories", allows("catalogue.write"), async (request, response) => {
     const input = newCategory.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter a category name and choose a main category if needed."); return; }
-    response.status(201).json(await catalog.addCategory(input.data, response.locals.account.id));
+    response.status(201).json(await catalog(response).addCategory(input.data, response.locals.account));
   });
-  router.get("/valuation", async (_request, response) => { response.json(await catalog.valuation()); });
-  router.get("/items", async (request, response) => {
+  router.get("/valuation", canReadInventory, async (_request, response) => { response.json(await catalog(response).valuation()); });
+  router.get("/items", canReadInventory, async (request, response) => {
     const filters = z.object({
       page: z.coerce.number().int().min(1).max(1000).default(1),
       main: z.uuid().optional(),
@@ -126,39 +133,75 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
       kind: z.enum(schema.inventoryKind.enumValues).optional(),
     }).safeParse(request.query);
     if (!filters.success) { problem(response, 400, "Choose a valid page, search, and catalogue filter."); return; }
-    response.json(await catalog.list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind));
+    response.json(await catalog(response).list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind));
   });
-  router.post("/items", canManageStock, async (request, response) => {
+  router.post("/items", allows("catalogue.write"), async (request, response) => {
     const input = newItem.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter a name, category, and tracking type. Optional cost needs a currency."); return; }
-    response.status(201).json(await catalog.add(input.data, response.locals.account.id));
+    response.status(201).json(await catalog(response).add(input.data, response.locals.account));
   });
-  router.get("/movements", async (_request, response) => { response.json(await catalog.history()); });
-  router.post("/movements", canManageStock, async (request, response) => {
+  router.get("/movements", canReadInventory, async (_request, response) => { response.json(await catalog(response).history()); });
+  router.post("/movements", allows("stock.post"), async (request, response) => {
     const input = newMovement.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter an item, quantity, date, and reference. Optional receipt cost needs a currency."); return; }
-    const value = await catalog.post(input.data, response.locals.account.id);
+    const value = await catalog(response).post(input.data, response.locals.account);
     response.status(value.replayed ? 200 : 201).json(value.entry);
   });
-  router.get("/audit", isAdmin, async (_request, response) => { response.json(await catalog.events()); });
+  router.get("/audit", allows("audit.read"), async (_request, response) => { response.json(await catalog(response).events()); });
   router.get("/accounts", isAdmin, async (_request, response) => {
-    response.json(await db.select(accountView).from(schema.accounts).orderBy(asc(schema.accounts.displayName)).limit(100));
+    response.json(await organization.listAccounts(response.locals.account.organizationId));
   });
   router.patch("/accounts/:id/role", isAdmin, async (request, response) => {
     const id = z.uuid().safeParse(request.params.id);
     const input = z.object({ role: z.enum(roles) }).strict().safeParse(request.body);
     if (!id.success || !input.success) { problem(response, 400, "Choose a valid account and role."); return; }
-    response.json(await catalog.changeRole(response.locals.account.id, id.data, input.data.role));
+    response.json(await organization.changeRole(response.locals.account, id.data, input.data.role));
+  });
+
+  router.get("/organization", async (_request, response) => {
+    response.json(await organization.details(response.locals.account.organizationId));
+  });
+  router.patch("/organization", canManageOrganization, async (request, response) => {
+    const input = namedRecord.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter an organization name."); return; }
+    response.json(await organization.rename(response.locals.account, input.data.name));
+  });
+  for (const method of ["post", "patch"] as const) {
+    const suffix = method === "patch" ? "/:id" : "";
+    router[method]("/organization/branches" + suffix, canManageOrganization, async (request, response) => {
+      const id = z.uuid().optional().safeParse(request.params.id);
+      const input = namedRecord.safeParse(request.body);
+      if (!id.success || !input.success) { problem(response, 400, "Enter a valid branch name."); return; }
+      response.status(method === "post" ? 201 : 200).json(await organization.saveBranch(response.locals.account, input.data, id.data));
+    });
+    router[method]("/organization/locations" + suffix, canManageOrganization, async (request, response) => {
+      const id = z.uuid().optional().safeParse(request.params.id);
+      const input = locationRecord.safeParse(request.body);
+      if (!id.success || !input.success) { problem(response, 400, "Enter a valid location name and branch."); return; }
+      response.status(method === "post" ? 201 : 200).json(await organization.saveLocation(response.locals.account, input.data, id.data));
+    });
+  }
+  router.get("/roles", isAdmin, async (_request, response) => {
+    response.json({ roles: await organization.listRoles(response.locals.account.organizationId), permissionLabels });
+  });
+  router.patch("/roles/:key/permissions", isAdmin, async (request, response) => {
+    const key = z.enum(roles).safeParse(request.params.key);
+    const input = roleGrants.safeParse(request.body);
+    if (!key.success || !input.success) {
+      problem(response, 400, "Choose valid permissions. Inventory changes require permission to view inventory.");
+      return;
+    }
+    response.json(await organization.changeGrants(response.locals.account, key.data, input.data.permissions));
   });
 
   router.get("/capabilities", (_request, response) => { response.json({ attachments: Boolean(media) }); });
   if (media) {
-    router.get("/attachments/:type/:id", async (request, response) => {
+    router.get("/attachments/:type/:id", canReadInventory, async (request, response) => {
       const target = mediaParent.safeParse(request.params);
       if (!target.success) { problem(response, 400, "Choose a valid attachment record."); return; }
-      response.json(await media.list(target.data));
+      response.json(await media.list(response.locals.account.organizationId, target.data));
     });
-    router.post("/attachments/:type/:id", canManageStock, express.raw({ limit: "5mb", type: mediaTypes }), async (request, response) => {
+    router.post("/attachments/:type/:id", allows("attachment.write"), express.raw({ limit: "5mb", type: mediaTypes }), async (request, response) => {
       const target = mediaParent.safeParse(request.params);
       const id = z.uuid().safeParse(request.get("x-attachment-id"));
       const mimeType = request.get("content-type")?.split(";")[0];
@@ -170,13 +213,13 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
         return;
       }
       const result = await media.save(target.data, {
-        id: id.data, actorId: response.locals.account.id, filename, mimeType, body: request.body,
+        id: id.data, actor: response.locals.account, filename, mimeType, body: request.body,
       });
       response.status(result.replayed ? 200 : 201).json(result.record);
     });
-    router.get("/attachment-file/:id", async (request, response) => {
+    router.get("/attachment-file/:id", canReadInventory, async (request, response) => {
       const key = z.uuid().safeParse(request.params.id);
-      const file = key.success ? await media.read(key.data) : undefined;
+      const file = key.success ? await media.read(response.locals.account.organizationId, key.data) : undefined;
       if (!file) { problem(response, 404, "This attachment is unavailable."); return; }
       const disposition = file.media.mimeType === "application/pdf" ? "attachment" : "inline";
       response.set("X-Content-Type-Options", "nosniff").set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -187,6 +230,7 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
 
   const onError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
     if (response.headersSent) { next(error); return; }
+    if (error instanceof Forbidden) { problem(response, 403, error.message); return; }
     if (error instanceof Conflict) { problem(response, 409, error.message); return; }
     const type = error && typeof error === "object" && "type" in error ? error.type : "";
     if (type === "entity.too.large") { problem(response, 413, "Request body is too large."); return; }

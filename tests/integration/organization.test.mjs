@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { connectDatabase, defaultOrganizationId, defaultRoles } from "@xyric-sphere/db";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { createApp } from "../../backend/dist/app.js";
+import { createLiveRedis, liveRouter } from "../../backend/dist/live-router.js";
+import { liveMedia } from "../../backend/dist/live-media.js";
+import { createPasswordHash } from "../../backend/dist/password.js";
+
+const migrationsFolder = "database/migrations";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFv0AAAAASUVORK5CYII=", "base64");
+
+async function migratePhaseOne(db) {
+  const folder = await mkdtemp(join(tmpdir(), "xyric-phase1-migrations-"));
+  try {
+    await mkdir(join(folder, "meta"));
+    const journal = JSON.parse(await readFile(join(migrationsFolder, "meta/_journal.json"), "utf8"));
+    journal.entries = journal.entries.slice(0, 4);
+    await writeFile(join(folder, "meta/_journal.json"), JSON.stringify(journal));
+    for (const { tag } of journal.entries) await copyFile(join(migrationsFolder, tag + ".sql"), join(folder, tag + ".sql"));
+    await migrate(db, { migrationsFolder: folder });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+function fixtureObjectStorage() {
+  const objects = new Map();
+  return {
+    bucket: "test",
+    client: {
+      async send({ constructor: { name }, input }) {
+        if (name === "PutObjectCommand") { objects.set(input.Key, input.Body); return; }
+        if (name === "DeleteObjectCommand") { objects.delete(input.Key); return; }
+        assert.equal(name, "GetObjectCommand");
+        const bytes = objects.get(input.Key);
+        assert.ok(bytes, "Object lookup must use an existing fixture key.");
+        return { ContentLength: bytes.length, Body: { transformToByteArray: () => bytes } };
+      },
+    },
+  };
+}
+
+test("Phase 1 upgrade preserves records and the API isolates organization data and permissions", { timeout: 90_000 }, async (context) => {
+  const databaseUrl = process.env.XYRIC_TEST_DATABASE_URL;
+  const redisUrl = process.env.XYRIC_TEST_REDIS_URL;
+  assert.ok(databaseUrl && redisUrl, "Provide disposable PostgreSQL and Redis services through XYRIC_TEST_DATABASE_URL and XYRIC_TEST_REDIS_URL.");
+  assert.match(new URL(databaseUrl).pathname, /^\/xyric_sphere_test(?:_[a-z0-9]+)?$/, "Use a dedicated, empty test database.");
+  const { db, pool } = connectDatabase(databaseUrl);
+  context.after(() => pool.end());
+  const { rows: [initial] } = await pool.query("select to_regclass('public.accounts') as accounts");
+  assert.equal(initial.accounts, null, "The test database must be empty.");
+  await migratePhaseOne(db);
+  const secret = randomUUID() + randomUUID();
+  const hash = await createPasswordHash(secret);
+  const admin = randomUUID();
+  const viewer = randomUUID();
+  const oldCategory = randomUUID();
+  const oldItem = randomUUID();
+  const oldMovement = randomUUID();
+  const oldAudit = randomUUID();
+  const oldAttachment = randomUUID();
+  await pool.query("insert into accounts (id,email,\"displayName\",\"passwordHash\",role) values ($1,$2,'Legacy Admin',$5,'super_admin'),($3,$4,'Legacy Viewer',$5,'viewer')",
+    [admin, "admin@legacy.example.test", viewer, "viewer@legacy.example.test", hash]);
+  await pool.query("insert into inventory_categories (id,name) values ($1,'Legacy unique category')", [oldCategory]);
+  await pool.query("insert into inventory_items (id,code,name,\"categoryId\",kind) values ($1,'ITM-950','Legacy inventory',$2,'consumable')", [oldItem, oldCategory]);
+  await pool.query("insert into stock_movements (id,\"idempotencyKey\",\"itemId\",kind,quantity,\"postingDate\",reference,\"actorId\") values ($1,$2,$3,'receipt',7,'2026-01-01','legacy receipt',$4)",
+    [oldMovement, randomUUID(), oldItem, admin]);
+  await pool.query("insert into audit_events (id,\"actorId\",action,\"subjectId\") values ($1,$2,'legacy.audit',$3)", [oldAudit, admin, oldItem]);
+  await pool.query("insert into media_attachments (id,\"itemId\",\"actorId\",\"objectKey\",filename,\"mimeType\",bytes,checksum) values ($1,$2,$3,'legacy-fixture','old.png','image/png',5,'legacy checksum')",
+    [oldAttachment, oldItem, admin]);
+  await migrate(db, { migrationsFolder });
+  await migrate(db, { migrationsFolder });
+
+  const scoped = await pool.query("select \"organizationId\", quantity from stock_movements where id = $1", [oldMovement]);
+  assert.deepEqual(scoped.rows, [{ organizationId: defaultOrganizationId, quantity: 7 }]);
+  const history = await pool.query("select action,\"organizationId\" from audit_events where id = $1", [oldAudit]);
+  assert.deepEqual(history.rows, [{ action: "legacy.audit", organizationId: defaultOrganizationId }]);
+  await assert.rejects(pool.query("update stock_movements set quantity = 9 where id = $1", [oldMovement]), /append-only/);
+  const backfilled = await pool.query("select key, permissions from organization_roles where \"organizationId\" = $1", [defaultOrganizationId]);
+  assert.deepEqual(Object.fromEntries(backfilled.rows.map((role) => [role.key, role.permissions])),
+    Object.fromEntries(Object.entries(defaultRoles).map(([key, role]) => [key, role.permissions])));
+
+  const newEmail = "admin@second.example.test";
+  execFileSync(process.execPath, ["backend/dist/provision-account.js"], {
+    env: {
+      ...process.env, DATABASE_URL: databaseUrl, XYRIC_ACCOUNT_EMAIL: newEmail, XYRIC_ACCOUNT_NAME: "Second Admin",
+      XYRIC_ACCOUNT_PASSWORD: secret, XYRIC_ACCOUNT_ROLE: "super_admin", XYRIC_NEW_ORGANIZATION_NAME: "Second Test Organization",
+    },
+  });
+
+  const redis = createLiveRedis(redisUrl);
+  await redis.connect();
+  context.after(() => redis.close());
+  const app = createApp(async () => true);
+  const server = app.listen(0, "127.0.0.1");
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  app.use("/api/v1/live", liveRouter(db, redis, { secret, origin, secure: false }, liveMedia(db, fixtureObjectStorage())));
+
+  async function send(path, expected, { cookie, method = "GET", body, headers = {} } = {}) {
+    const binary = Buffer.isBuffer(body);
+    const response = await fetch(origin + "/api/v1/live" + path, {
+      method, signal: AbortSignal.timeout(10_000),
+      headers: { origin, ...(cookie ? { cookie } : {}), ...(body && !binary ? { "Content-Type": "application/json" } : {}), ...headers },
+      ...(body ? { body: binary ? body : JSON.stringify(body) } : {}),
+    });
+    assert.equal(response.status, expected, method + " " + path + " returned " + response.status + " expected " + expected);
+    return response;
+  }
+
+  async function login(email) {
+    const response = await send("/session", 200, { method: "POST", body: { email, password: secret } });
+    const session = await response.json();
+    const header = response.headers.getSetCookie()[0];
+    assert.match(header, /HttpOnly/i);
+    assert.match(header, /SameSite=Lax/i);
+    assert.equal("passwordHash" in session, false);
+    return { cookie: header.split(";")[0], session };
+  }
+
+  const first = await login("admin@legacy.example.test");
+  const second = await login(newEmail);
+  const readOnly = await login("viewer@legacy.example.test");
+  const request = (who, path, status = 200, method = "GET", body) => send(path, status, { cookie: who.cookie, method, body });
+  assert.equal(first.session.organizationId, defaultOrganizationId);
+  assert.notEqual(first.session.organizationId, second.session.organizationId);
+  assert.equal(second.session.organizationName, "Second Test Organization");
+  await send("/organization", 401);
+  await send("/organization", 403, { cookie: first.cookie, method: "PATCH", body: { name: "Rejected" }, headers: { origin: "http://127.0.0.1:1" } });
+
+  const change = (who, path, status, body) => request(who, path, status, "PATCH", body);
+  const create = async (who, path, body, status = 201) => (await request(who, path, status, "POST", body)).json();
+  const list = async (who, path) => (await request(who, path)).json();
+
+  await change(first, "/organization", 200, { name: "Legacy Organization" });
+  await change(first, "/organization", 400, { name: "Rejected", organizationId: second.session.organizationId });
+  await change(readOnly, "/organization", 403, { name: "Rejected" });
+  const branch = await create(first, "/organization/branches", { name: "Head Office" });
+  const secondBranch = await create(second, "/organization/branches", { name: "Head Office" });
+  assert.equal(branch.code, "BR-001");
+  assert.equal(secondBranch.code, "BR-001");
+  await create(first, "/organization/branches", { name: "head office" }, 409);
+  const location = await create(first, "/organization/locations", { branchId: branch.id, name: "Store Room" });
+  assert.equal(location.code, "LOC-001");
+  await change(first, "/organization/branches/" + branch.id, 200, { name: "Main Office" });
+  await change(first, "/organization/locations/" + location.id, 200, { name: "Records Room", branchId: branch.id });
+  await create(second, "/organization/locations", { branchId: branch.id, name: "Rejected" }, 409);
+  await change(second, "/organization/branches/" + branch.id, 409, { name: "Rejected" });
+  const firstDetails = await list(first, "/organization");
+  assert.equal(firstDetails.name, "Legacy Organization");
+  assert.equal(firstDetails.branches[0].name, "Main Office");
+  assert.equal(firstDetails.locations[0].name, "Records Room");
+  assert.equal((await list(second, "/organization")).locations.length, 0);
+  assert.equal((await list(second, "/accounts")).length, 1);
+  await change(second, "/accounts/" + viewer + "/role", 409, { role: "inventory_manager" });
+  await change(first, "/accounts/" + admin + "/role", 409, { role: "viewer" });
+  await change(first, "/accounts/" + viewer + "/role", 200, { role: "hr_officer" });
+  assert.equal((await list(readOnly, "/session")).role, "hr_officer");
+  await change(first, "/accounts/" + viewer + "/role", 200, { role: "viewer" });
+  await change(first, "/roles/super_admin/permissions", 409, { permissions: [] });
+
+  const roles = await list(first, "/roles");
+  assert.equal(roles.roles.length, 8);
+  await request(readOnly, "/roles", 403);
+  await change(first, "/roles/viewer/permissions", 400, { permissions: ["stock.post"] });
+  await change(first, "/roles/viewer/permissions", 200, { permissions: ["inventory.read", "catalogue.write"] });
+  assert.deepEqual((await list(readOnly, "/session")).permissions, ["inventory.read", "catalogue.write"]);
+  await create(readOnly, "/categories", { name: "Viewer allowed while grant is active" });
+  await change(first, "/roles/viewer/permissions", 200, { permissions: [] });
+  await request(readOnly, "/categories", 403);
+  await create(readOnly, "/categories", { name: "Rejected after revocation" }, 403);
+  assert.deepEqual((await list(second, "/roles")).roles.find((role) => role.key === "viewer").permissions, ["inventory.read"]);
+
+  const legacyCatalogue = await list(first, "/items?search=Legacy");
+  assert.equal(legacyCatalogue.rows[0].available, 7);
+  assert.equal((await list(second, "/items")).rows.length, 0);
+  assert.equal((await list(second, "/valuation")).length, 0);
+  assert.equal((await list(second, "/movements")).length, 0);
+  await create(second, "/categories", { name: "Rejected", parentId: oldCategory }, 409);
+  await create(second, "/items", { name: "Rejected", categoryId: oldCategory, kind: "consumable" }, 409);
+  const secondCategory = await create(second, "/categories", { name: "Legacy unique category" });
+  const secondItem = await create(second, "/items", { name: "Second item", categoryId: secondCategory.id, kind: "consumable" });
+  assert.equal(secondItem.code, "ITM-001");
+  const stockBody = { idempotencyKey: randomUUID(), itemId: oldItem, kind: "receipt", quantity: 3, postingDate: "2026-01-02", reference: "Scoped test receipt" };
+  await create(second, "/movements", stockBody, 409);
+  const movement = await create(first, "/movements", stockBody);
+  assert.equal((await create(first, "/movements", stockBody, 200)).id, movement.id);
+  await create(second, "/movements", { ...stockBody, itemId: secondItem.id });
+  assert.equal((await list(first, "/items?search=Legacy")).rows[0].available, 10);
+  assert.equal((await list(second, "/items")).rows[0].available, 3);
+
+  assert.equal((await list(first, "/attachments/item/" + oldItem))[0].id, oldAttachment);
+  assert.deepEqual(await list(second, "/attachments/item/" + oldItem), []);
+  await request(second, "/attachment-file/" + oldAttachment, 404);
+  const attachmentId = randomUUID();
+  const headers = { "Content-Type": "image/png", "X-Attachment-Id": attachmentId, "X-Filename": "fixture.png" };
+  await send("/attachments/item/" + oldItem, 409, { cookie: second.cookie, method: "POST", headers, body: png });
+  await send("/attachments/item/" + oldItem, 201, { cookie: first.cookie, method: "POST", headers, body: png });
+  const attachmentFile = await request(first, "/attachment-file/" + attachmentId);
+  assert.deepEqual(Buffer.from(await attachmentFile.arrayBuffer()), png);
+  await request(second, "/attachment-file/" + attachmentId, 404);
+  assert.ok((await list(first, "/audit")).some((event) => event.action === "permissions.updated.viewer"));
+  assert.ok(!(await list(second, "/audit")).some((event) => event.action === "permissions.updated.viewer"));
+
+  await assert.rejects(pool.query("insert into locations (\"organizationId\",\"branchId\",code,name) values ($1,$2,'LOC-999','Cross scope')",
+    [second.session.organizationId, branch.id]), { code: "23503" });
+  await request(first, "/session", 204, "DELETE", {});
+  await request(first, "/session", 401);
+});

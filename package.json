@@ -23,7 +23,9 @@
     "db:migrate": "drizzle-kit migrate --config database/drizzle.config.ts",
     "test": "node --import tsx --test tests/backend/*.test.ts tests/frontend/*.test.ts",
     "test:browser": "node --test tests/browser/*.test.mjs",
-    "test:smoke": "node scripts/smoke.mjs"
+    "test:smoke": "node scripts/smoke.mjs",
+    "test:integration": "npm run build:api && node --test tests/integration/*.test.mjs",
+    "test:browser:shared": "node --test tests/integration/shared-workspace.browser.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

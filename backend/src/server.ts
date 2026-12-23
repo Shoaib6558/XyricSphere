@@ -23,7 +23,10 @@ const app = createApp(async () => {
 
   try {
     await database.db.query.inventoryItems.findFirst({ columns: { id: true } });
-    if (redis) await redis.ping();
+    if (redis) {
+      await database.db.query.organizationRoles.findFirst({ columns: { organizationId: true } });
+      await redis.ping();
+    }
     return true;
   } catch {
     return false;

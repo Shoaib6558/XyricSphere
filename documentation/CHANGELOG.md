@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added organization profiles, branches, locations, eight configurable role templates, and organization-scoped catalogue, stock, valuation, media and audit access.
+- Added an additive upgrade for existing data with two-organization API and shared workspace browser tests.
+
 - Grouped the independent source, migrations, tests and guides into the approved workspace layout.
 - Added a local Docker Compose workflow and browser checks for categories and reports. Kept report titles below the sticky toolbar when keyboard focus moves into the report.
 

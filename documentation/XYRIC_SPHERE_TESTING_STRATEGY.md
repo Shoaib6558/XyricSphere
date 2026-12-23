@@ -8,6 +8,12 @@ From the standalone root, run `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd 
 
 Set `$env:PLAYWRIGHT_SKIP_BROWSER_GC = '1'` in PowerShell before running `npm.cmd exec -- playwright install chromium --only-shell` so the installation preserves cached browsers for other projects. Install Chromium once per development environment and start the built web app with `npm.cmd run start:web`. Run `npm.cmd run test:browser` to verify category navigation, browser persistence, the full-screen report, filter retention, CSV download and the mobile report drawer. Run `npm.cmd run test:smoke` to verify both workspace pages respond. Both commands accept an alternate origin through `XYRIC_TEST_ORIGIN`.
 
+## Organization integration checks
+
+Run `npm.cmd run test:integration` with an empty database named `xyric_sphere_test` or `xyric_sphere_test_<suffix>` and disposable Redis. Supply their URLs through `XYRIC_TEST_DATABASE_URL` and `XYRIC_TEST_REDIS_URL`. The test applies the original schema first, seeds synthetic records, upgrades twice, and checks retained values, authorization, cookies, and organization isolation across database and API paths. Attachment tests use an in-memory object client.
+
+For the shared browser test, start the built frontend and API against a separate fresh test database. Provision a Super Administrator and a Management Viewer in the same organization. Set `XYRIC_TEST_ORIGIN`, `XYRIC_TEST_ADMIN_EMAIL`, `XYRIC_TEST_VIEWER_EMAIL`, and `XYRIC_TEST_PASSWORD` for those disposable accounts, then run `npm.cmd run test:browser:shared`. The test changes that organization's name, master records, and viewer permissions.
+
 ## Planned release coverage
 
 | Level | Required evidence |

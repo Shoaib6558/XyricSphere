@@ -1,0 +1,28 @@
+export const defaultOrganizationId = "00000000-0000-4000-8000-000000000001";
+
+export const permissionLabels = {
+  "inventory.read": "View inventory, valuations and attachments",
+  "catalogue.write": "Create inventory items and categories",
+  "stock.post": "Post receipts and consumable issues",
+  "attachment.write": "Add photos and documents",
+  "organization.manage": "Manage the organization, branches and locations",
+  "audit.read": "View the audit history",
+};
+export type Permission = keyof typeof permissionLabels;
+export const permissions = Object.keys(permissionLabels) as Permission[];
+
+const viewInventory: Permission[] = ["inventory.read"];
+
+export const defaultRoles = {
+  super_admin: { name: "Super Administrator", permissions },
+  hr_manager: { name: "HR Manager", permissions: viewInventory },
+  hr_officer: { name: "HR Officer", permissions: viewInventory },
+  inventory_manager: { name: "Inventory Manager", permissions: [...viewInventory, "catalogue.write", "stock.post", "attachment.write"] },
+  procurement_officer: { name: "Procurement Officer", permissions: viewInventory },
+  finance_manager: { name: "Finance Manager", permissions: viewInventory },
+  department_manager: { name: "Department Manager", permissions: viewInventory },
+  viewer: { name: "Management Viewer", permissions: viewInventory },
+} satisfies Record<string, { name: string; permissions: Permission[] }>;
+
+export type Role = keyof typeof defaultRoles;
+export const roles = Object.keys(defaultRoles) as Role[];

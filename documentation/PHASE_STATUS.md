@@ -5,8 +5,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | Phase | Status | Evidence or gap |
 | --- | --- | --- |
 | P0 Requirements and architecture | APPROVED | Owner approved the standalone architecture, target layout and delivery phases. |
-| P1 UI and design system | IMPLEMENTED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
-| P2 Authentication and organization | PARTIALLY IMPLEMENTED | Shared Redis sessions and four fixed account roles. Organization and branch management and configurable grants remain. |
+| P1 UI and design system | APPROVED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
+| P2 Authentication and organization | IMPLEMENTED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
 | P3 Employee management | PARTIALLY IMPLEMENTED | Browser employee directory and clearance. Independent persistent employee master remains. |
 | P4 Inventory and asset master | PARTIALLY IMPLEMENTED | Shared category hierarchy and catalogue with optional private photos. Persistent serialized assets and full editing remain. |
 | P5 Assignments and returns | PARTIALLY IMPLEMENTED | Browser posting and disposition workflows. Protected server posting and durable handover evidence remain. |
@@ -21,7 +21,7 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 
 | Priority | Risk | Mitigation and phase |
 | --- | --- | --- |
-| High | One deployed organization today. Introducing shared hosting without scoped keys and queries could expose records. | P2 adds memberships and scoped queries, migrates legacy records to their organization, and tests cross-organization access and exports before opening multi-organization use. |
+| High | New workflows could expose records if they omit the organization scope. | P2 added scoped keys and queries and tested catalogue, valuation, posting, attachments and audit isolation. Extend these checks to P3?P8 workflows and exports. |
 | High | Browser-only workflow guards provide no concurrent integrity for shared assignment and returns. | P4–P7 add transactional stock and lifecycle rules with concurrent assignment, issue and return tests. |
 | High | Hosting outside loopback changes the HTTPS cookie and proxy path, and media needs a trusted private HTTPS endpoint. | P2 and P9 verify proxy trust, session cookies, login throttling, and object storage connectivity inside the actual container topology. |
 | High | A database restore could leave missing private attachments or orphaned objects. | P4 and P9 align database and object recovery, reconcile references and drill a restore. |
@@ -49,5 +49,17 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - `npm.cmd run test:smoke` returned HTTP 200 on both web pages. All three Chromium checks passed against the Compose test origin and again against the new preview on port 3100.
 - Local Compose configuration validated and the image built. The isolated stack ran migrations and passed the anonymous denial, login, catalogue read and persisted category checks. The migration replay preserved the existing data and four migration entries.
 - Phase 1 covers the repository layout, navigation and local runtime. Protected employee and asset workflows, production HTTPS, private object storage provisioning and release recovery remain on the roadmap.
+
+## Phase 2 acceptance
+
+- The shared workspace supports organization setup, branches and locations, account role assignment and role permission editing. Organization changes and role changes create audit events.
+- Migration 0004 assigns existing accounts and records to Default Organization. Organizations have separate role grants and inventory data. Each account belongs to one organization.
+- Branch and location masters are available for the employee and asset phases. Branch-specific operational access follows when those records are linked to their locations.
+
+## Phase 2 verification
+
+- `npm.cmd test` passed 26 tests. Type checking, the API build, and the production web build passed. `npm.cmd run db:generate -- --name verify_phase2` reported no pending schema changes.
+- `npm.cmd run test:integration` passed against disposable PostgreSQL and Redis. The suite checked Phase 1 data preservation, repeat migration, permission grants and revocation, organization isolation across catalogue, stock, valuation, attachments and audit, and append-only history.
+- A fresh `npm.cmd run db:migrate` succeeded. `npm.cmd run test:browser:shared` passed administrator setup and mobile viewer checks through the built web and API. All three prototype browser checks also passed.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

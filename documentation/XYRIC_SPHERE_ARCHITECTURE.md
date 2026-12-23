@@ -81,7 +81,7 @@ flowchart TD
 ## Security architecture
 
 - Browser requests go through the HTTPS origin. Session cookies use the existing server-side Redis model. The API validates the browser origin for writes and applies request limits and server-side authorization.
-- The current account-role enum scopes permissions for one deployment. Add organization membership, configurable role grants and branch scope before enabling multiple organizations. Scope service queries, exports, and attachment lookups to that context and test denial across organizations.
+- Since Phase 2, each account belongs to one organization and its role grants are configurable within that organization. Catalogue, movement, valuation, attachment and audit access use that organization. PostgreSQL also enforces organization matches on related records. Branch and location masters are available. Branch-specific permissions for employees or inventory need those later workflows to reference the masters.
 - Use distinct operator, migration, runtime and storage identities. Record privileged actions in the audit trail. Keep personal details and attachment data out of application logs.
 - Keep attachment bytes private. Validate allowed types and size, associate uploads with an authorized parent, record the uploader, and serve through authenticated routes. Add cross-scope access checks and reconciliation as media coverage grows.
 - Keep employee data, authentication, reporting, deployments and backups independent. The browser accesses business records through the API.
