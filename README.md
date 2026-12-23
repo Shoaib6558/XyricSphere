@@ -1,27 +1,21 @@
 # XyricSphere
 
-Standalone HR inventory and office asset management. The first development batch provides a Next.js web shell, an independent Express API, and a PostgreSQL/Drizzle migration for the initial inventory catalogue. The protected business workflows are planned in [ROADMAP.md](ROADMAP.md).
+XyricSphere is a standalone HR inventory and office asset management application for equipment, consumables, employee assignments, returns, and stock movements.
 
-## Local development
+The current foundation includes a Next.js web shell, an independent Express API, and a PostgreSQL schema managed by Drizzle. The API currently exposes health checks. See the roadmap for the status of login, inventory forms, posting, and photo attachments.
 
-Use Node.js 24, npm 11, and a dedicated PostgreSQL database for XyricSphere.
+## Start here
 
-```powershell
-npm ci
-npm run dev:web
-```
+1. Follow the [developer setup guide](docs/developer-setup.md) to run the web app, API, and an isolated local database.
+2. Read the [architecture and data model](docs/architecture.md) before changing service boundaries or the database.
+3. Use the [API reference](docs/api.md) to check the implemented endpoints.
+4. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for development, testing, and pull requests.
 
-Open http://127.0.0.1:3100. In a second terminal, supply the dedicated database connection string as `DATABASE_URL` in the process environment, then run:
+## Project references
 
-```powershell
-npm run db:migrate
-npm run dev:api
-```
-
-The API listens on http://127.0.0.1:4100 by default. `/api/v1/health/live` indicates the process is running. `/api/v1/health/ready` checks that PostgreSQL and the migrated inventory table are accessible.
-
-```powershell
-npm test
-npm run typecheck
-npm run build:web
-```
+| Document | Use it for |
+| --- | --- |
+| [Project brief](PROJECT-BRIEF.md) | Business requirements, roles, and inventory workflows |
+| [Roadmap](ROADMAP.md) | Delivery phases, acceptance criteria, and current status |
+| [Photo attachments](docs/photo-attachments.md) | Planned Add Photo behavior and acceptance tests |
+| [Operations runbook](docs/operations.md) | Build, deployment handoff, migration, and troubleshooting |
