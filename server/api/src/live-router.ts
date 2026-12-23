@@ -122,9 +122,11 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
       page: z.coerce.number().int().min(1).max(1000).default(1),
       main: z.uuid().optional(),
       sub: z.uuid().optional(),
+      search: z.string().trim().max(120).optional(),
+      kind: z.enum(schema.inventoryKind.enumValues).optional(),
     }).safeParse(request.query);
-    if (!filters.success) { problem(response, 400, "Choose a valid page and category filter."); return; }
-    response.json(await catalog.list(filters.data.page, filters.data.main, filters.data.sub));
+    if (!filters.success) { problem(response, 400, "Choose a valid page, search, and catalogue filter."); return; }
+    response.json(await catalog.list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind));
   });
   router.post("/items", canManageStock, async (request, response) => {
     const input = newItem.safeParse(request.body);

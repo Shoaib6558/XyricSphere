@@ -3,10 +3,10 @@ import { Camera, ImagePlus, X } from "lucide-react";
 import { cloneElement, useEffect, useId, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from "react";
 import type { Photo } from "./model";
 
-export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-hover disabled:opacity-50";
-export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink hover:bg-canvas disabled:opacity-50";
+export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-brand-hover disabled:opacity-50";
+export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink transition-colors hover:border-chart-light hover:bg-tint/45 disabled:opacity-50";
 export const fieldClass = "min-h-10 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-soft focus:border-brand";
-export const card = "rounded-xl border border-line bg-surface shadow-[0_2px_5px_#192b4b05]";
+export const card = "rounded-2xl border border-line bg-surface shadow-panel";
 export const textButton = "inline-flex items-center gap-1.5 rounded text-sm font-semibold text-brand hover:underline";
 
 const tones = {
@@ -58,7 +58,7 @@ export function Dialog({ title, description, onClose, children, placement = "cen
     >
       <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4 sm:px-6">
         <div>
-          <h2 id={titleId} className="text-xl font-bold tracking-tight">{title}</h2>
+          <h2 id={titleId} className="text-xl font-extrabold tracking-[-0.035em]">{title}</h2>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}
         </div>
         <button type="button" aria-label="Close dialog" onClick={onClose} className="shrink-0 rounded-md p-2 text-muted hover:bg-canvas">

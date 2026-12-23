@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   assignedEquipment, formatDate, maintenanceOptions, type Employee, type Entry, type MaintenanceStage, type Supplier, type Workspace,
 } from "./model";
+import { FilterToolbar, SearchField } from "./filter-controls";
+import { matchesQuery } from "./search";
 import { card, Empty, Field, fieldClass, primary, secondary } from "./ui";
 import { downloadCsv, downloadWorkbook, inventoryHeaders, printDocument, readInventoryWorkbook } from "./workbooks";
 
@@ -88,11 +90,15 @@ export function MaintenanceControl({ entry, busy, change }: { entry: Entry; busy
 }
 
 export function Suppliers({ records, open }: { records: Supplier[]; open: (id: string) => void }) {
+  const [search, setSearch] = useState("");
+  const visible = records.filter((supplier) => matchesQuery(search, supplier.name, supplier.id, supplier.email, supplier.phone));
   return (
     <section className={card} aria-label="Supplier directory">
-      {records.length ? (
-        <ul className="divide-y divide-line">
-          {records.map((supplier) => (
+      <FilterToolbar search={<SearchField label="Search suppliers" placeholder="Search by supplier, code, or contact" value={search} onChange={setSearch} />}
+        summary={visible.length + " of " + records.length + " suppliers"} onReset={search.trim() ? () => setSearch("") : undefined} />
+      {visible.length ? (
+        <ul className="divide-y divide-line border-t border-line">
+          {visible.map((supplier) => (
             <li key={supplier.id}>
               <button className="flex w-full flex-wrap items-center justify-between gap-2 px-5 py-4 text-left hover:bg-canvas" onClick={() => open(supplier.id)}>
                 <span><strong className="block text-sm">{supplier.name}</strong><span className="text-xs text-muted">{supplier.id}</span></span>
@@ -101,7 +107,7 @@ export function Suppliers({ records, open }: { records: Supplier[]; open: (id: s
             </li>
           ))}
         </ul>
-      ) : <Empty>Add suppliers to make their names available in the inventory and receipt forms.</Empty>}
+      ) : <Empty>{records.length ? "No suppliers match your search." : "Add suppliers to make their names available in inventory and receipt forms."}</Empty>}
     </section>
   );
 }

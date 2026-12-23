@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronRight, FolderTree, Plus } from "lucide-react";
 import { useState } from "react";
 import { childrenOf, mainCategories } from "./categories";
-import { SearchField } from "./lists";
+import { FilterToolbar, SearchField } from "./filter-controls";
+import { matchesQuery } from "./search";
 import type { Workspace } from "./model";
 import { Badge, card, Empty, Field, fieldClass, secondary, textButton } from "./ui";
 
@@ -24,19 +25,26 @@ function itemCount(count: number) {
 export function MainCategoryDirectory({ workspace, openInventory, addSubcategory }: {
   workspace: Workspace; openInventory: (id: string) => void; addSubcategory: (parentId: string) => void;
 }) {
+  const [search, setSearch] = useState("");
   const roots = mainCategories(workspace.categories);
+  const visible = roots.filter((root) => matchesQuery(search, root.name, root.id)
+    || childrenOf(workspace.categories, root.id).some((child) => matchesQuery(search, root.name, child.name, child.id)));
   const counts = itemCounts(workspace);
 
   return (
     <section className={card} aria-label="Main category groups">
-      {roots.length === 0 ? <Empty>No main categories yet.</Empty> : (
+      <FilterToolbar search={<SearchField label="Search main categories" placeholder="Search categories or subcategories" value={search} onChange={setSearch} />}
+        summary={visible.length + " of " + roots.length + " main categories"} onReset={search.trim() ? () => setSearch("") : undefined} />
+      {visible.length === 0 ? <Empty>{roots.length ? "No main categories match your search." : "No main categories yet."}</Empty> : (
         <ul className="divide-y divide-line">
-          {roots.map((root) => {
+          {visible.map((root) => {
             const children = childrenOf(workspace.categories, root.id);
+            const matchingChildren = matchesQuery(search, root.name, root.id) ? children
+              : children.filter((child) => matchesQuery(search, root.name, child.name, child.id));
             const total = children.reduce((count, child) => count + (counts.get(child.id) ?? 0), counts.get(root.id) ?? 0);
             return (
               <li key={root.id}>
-                <details className="group/category">
+                <details className="group/category" open={search.trim().length > 0}>
                   <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-4 hover:bg-canvas focus-visible:outline-offset-[-3px] marker:hidden sm:px-5 [&::-webkit-details-marker]:hidden">
                     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-brand">
                       <FolderTree className="size-4" aria-hidden="true" />
@@ -54,9 +62,9 @@ export function MainCategoryDirectory({ workspace, openInventory, addSubcategory
                         <Plus className="size-4" aria-hidden="true" /> Add subcategory
                       </button>
                     </div>
-                    {children.length ? (
+                    {matchingChildren.length ? (
                       <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-surface" aria-label={root.name + " subcategories"}>
-                        {children.map((child) => (
+                        {matchingChildren.map((child) => (
                           <li key={child.id}>
                             <button type="button" onClick={() => openInventory(child.id)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-canvas">
                               <span className="min-w-0 flex-1 wrap-break-word">{child.name}</span>
@@ -84,26 +92,24 @@ export function SubcategoryDirectory({ workspace, openInventory }: { workspace: 
   const roots = mainCategories(workspace.categories);
   const parents = new Map(roots.map((category) => [category.id, category.name]));
   const counts = itemCounts(workspace);
-  const term = search.trim().toLowerCase();
   const rows = workspace.categories.flatMap((category) => {
     if (!category.parentId || (parentId && parentId !== category.parentId)) return [];
     const parent = parents.get(category.parentId);
-    if (!parent || ![category.name, parent, category.id].some((value) => value.toLowerCase().includes(term))) return [];
+    if (!parent || !matchesQuery(search, category.name, parent, category.id)) return [];
     return [{ category, parent }];
   }).sort((left, right) => left.parent.localeCompare(right.parent) || left.category.name.localeCompare(right.category.name));
 
   return (
     <section className={card + " min-w-0"} aria-label="Subcategory directory">
-      <div className="flex flex-wrap items-end gap-3 px-4 py-4 sm:px-5">
-        <SearchField label="Search subcategories" value={search} onChange={setSearch} />
-        <Field label="Main category">
+      <FilterToolbar search={<SearchField label="Search subcategories" value={search} onChange={setSearch} />}
+        summary={subcategoryCount(rows.length)}
+        onReset={search.trim() || parentId ? () => { setSearch(""); setParentId(""); } : undefined}
+        filters={<Field label="Main category">
           <select className={fieldClass} value={parentId} onChange={(event) => setParentId(event.target.value)}>
             <option value="">All main categories</option>
             {roots.map((root) => <option key={root.id} value={root.id}>{root.name}</option>)}
           </select>
-        </Field>
-        <span className="pb-2 text-xs text-muted sm:ml-auto">{subcategoryCount(rows.length)}</span>
-      </div>
+        </Field>} />
       {rows.length === 0 ? <Empty>No subcategories match your filters.</Empty> : (
         <div className="overflow-x-auto">
           <table aria-label="Subcategories" className="w-full text-left text-sm">

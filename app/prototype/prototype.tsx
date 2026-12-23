@@ -5,7 +5,7 @@ import {
   Check, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Menu, Package, PanelLeftOpen, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { categoryPath, createCategory, mainCategories } from "./categories";
 import { moneyLabel, quantityValue, referenceCost } from "./valuation";
 import { Dashboard } from "./dashboard";
@@ -21,7 +21,10 @@ import {
 } from "./model";
 import { EmployeePrint, HandoverPrint, MaintenanceControl, optionalInvoice, ReceiptInvoice, Suppliers, WorkbookImport } from "./operations";
 import { ReportMenu, ReportSidebar } from "./report-menu";
-import { Reports, type Report } from "./reports";
+import type { SearchTarget } from "./search";
+import { WorkspaceSearch } from "./workspace-search";
+import { Reports } from "./reports";
+import type { Report } from "./report-types";
 import { importInventory } from "./workbooks";
 import { updateWorkspace } from "./storage";
 import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
@@ -62,7 +65,7 @@ const navigationItems = navigation.flatMap<NavItem>((group) =>
 );
 type View = NavItem["view"] | "activity";
 type Overlay =
-  | { type: "new" | "navigation" | "newEmployee" | "importInventory" }
+  | { type: "new" | "navigation" | "newEmployee" | "importInventory" | "workspaceSearch" }
   | { type: "newCategory" }
   | { type: "newSubcategory"; parentId?: string }
   | { type: "supplier"; id?: string }
@@ -95,11 +98,11 @@ function isAction(view: View): view is Action {
 function Brand() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-white shadow-sm">
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand text-white shadow-sm">
         <Package className="size-[21px]" aria-hidden="true" strokeWidth={2.15} />
       </span>
       <div>
-        <p className="text-[18px] leading-none font-bold tracking-[-0.04em]">XyricSphere</p>
+        <p className="text-[19px] leading-none font-extrabold tracking-[-0.055em]">XyricSphere</p>
         <p className="mt-1 text-[10px] leading-none font-medium tracking-wide opacity-75">Office inventory</p>
       </div>
     </div>
@@ -109,7 +112,7 @@ function Brand() {
 function Navigation({ view, onNavigate, mobile = false }: { view: View; onNavigate: (view: View) => void; mobile?: boolean }) {
   const idle = mobile ? "text-muted hover:bg-canvas" : "text-sidebar-text hover:bg-sidebar-active/55 hover:text-white";
   const selected = mobile ? "bg-tint text-brand" : "bg-sidebar-active text-white";
-  const rowClass = "relative flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] font-semibold ";
+  const rowClass = "relative flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] font-bold ";
 
   function renderItem({ view: page, label, icon: Icon }: NavItem) {
     const active = page === view;
@@ -218,6 +221,17 @@ export function Prototype() {
     return () => viewport.removeEventListener("change", update);
   }, []);
 
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== "k" || (!event.metaKey && !event.ctrlKey) || !workspace || overlay || working.current
+        || (view === "reports" && reportMenuOpen && compactReports)) return;
+      event.preventDefault();
+      setOverlay({ type: "workspaceSearch" });
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [workspace, overlay, view, reportMenuOpen, compactReports]);
+
   function navigate(next: View, inventoryFilter = "all", category = "") {
     setOverlay(undefined);
     if (next === "reports" && view === "reports") {
@@ -258,6 +272,12 @@ export function Prototype() {
       requestAnimationFrame(() => main.current?.focus());
     }
     window.scrollTo({ top: 0 });
+  }
+
+  function openSearchTarget(target: SearchTarget) {
+    if (target.type === "report") openReport(target.id);
+    else if (target.type === "category") navigate("inventory", "all", target.id);
+    else show({ type: target.type, id: target.id });
   }
 
   function show(next?: Overlay) {
@@ -403,6 +423,8 @@ export function Prototype() {
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
     view === "categories" ? "Add main category" : view === "subcategories" ? "Add subcategory" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
   const selectedSupplier = overlay?.type === "supplier" ? workspace?.suppliers?.find((record) => record.id === overlay.id) : undefined;
+  const lowStockCount = useMemo(() => workspace?.items.filter((item) => !item.archived && item.minimum > 0
+    && balances(item, workspace.entries).available <= item.minimum).length ?? 0, [workspace]);
   const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
   const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
   const selectedEntry = overlay?.type === "entry" || overlay?.type === "entryDetails"
@@ -444,17 +466,20 @@ export function Prototype() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <span className="hidden rounded-full bg-tint px-2.5 py-1 text-xs font-semibold text-brand sm:inline">Prototype</span>
             <button
               type="button"
-              aria-label="Find inventory items"
-              onClick={() => { navigate("inventory"); requestAnimationFrame(() => main.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()); }}
-              className="flex min-h-9 items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 text-sm text-muted hover:bg-tint"
+              aria-label="Search workspace"
+              onClick={() => show({ type: "workspaceSearch" })}
+              disabled={!workspace}
+              className="flex min-h-9 items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 text-sm font-semibold text-muted transition-colors hover:bg-tint disabled:opacity-50 sm:px-3"
             >
-              <Search aria-hidden="true" className="size-4" /><span className="hidden sm:inline">Find inventory</span>
+              <Search aria-hidden="true" className="size-4 shrink-0" /><span className="hidden sm:inline">Search workspace</span>
+              <kbd className="ml-3 hidden rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline">Ctrl K</kbd>
             </button>
-            <button type="button" onClick={() => navigate("inventory", "low")} aria-label="Low stock alerts" className="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-canvas">
+            <button type="button" onClick={() => navigate("inventory", "low")} aria-label="Low stock alerts" title={lowStockCount + " low stock items"}
+              className="relative rounded-lg border border-line bg-surface p-2 text-muted hover:bg-canvas">
               <Bell className="size-4" aria-hidden="true" />
+              {lowStockCount > 0 && <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-brand" />}
             </button>
           </div>
         </header>
@@ -466,10 +491,10 @@ export function Prototype() {
           <main id="workspace-main" ref={main} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[96rem] px-4 pt-6 pb-10 outline-none sm:px-6 lg:px-7 lg:pt-7">
             <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h1 className="text-[1.9rem] leading-tight font-bold tracking-[-0.042em] sm:text-[2.3rem]">{title}</h1>
-                <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{summary}</p>
+                <h1 className="text-[1.85rem] leading-[1.12] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">{title}</h1>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium text-muted">{summary}</p>
               </div>
-              <div data-no-print className="flex items-center gap-3">
+              <div data-no-print className="flex min-w-0 flex-wrap items-center gap-2.5">
                 {view === "dashboard" && <span className="hidden text-xs font-medium text-muted md:block">{currentDate}</span>}
                 {view === "inventory" && workspace && <>
                   <button type="button" onClick={() => show({ type: "importInventory" })} className={secondary}><Upload className="size-4" aria-hidden="true" /> Import Excel</button>
@@ -495,7 +520,7 @@ export function Prototype() {
               <InventoryList key={inventoryCategory} workspace={workspace} categoryFocus={inventoryCategory} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
             )}
             {workspace && (view === "activity" || isAction(view)) && (
-              <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
+              <EntryList key={view} workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
             )}
             {workspace && view === "employees" && (
               <EmployeeDirectory workspace={workspace} openEmployee={(id) => show({ type: "employee", id })} />
@@ -534,6 +559,10 @@ export function Prototype() {
         <Dialog key="navigation" title="Navigate workspace" onClose={() => show()}>
           <Navigation view={view} onNavigate={navigate} mobile />
         </Dialog>
+      )}
+
+      {workspace && overlay?.type === "workspaceSearch" && (
+        <WorkspaceSearch workspace={workspace} onSelect={openSearchTarget} onClose={() => show()} />
       )}
 
       {workspace && overlay?.type === "new" && (

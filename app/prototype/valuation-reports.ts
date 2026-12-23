@@ -1,17 +1,9 @@
+import type { ValuationReport } from "./report-types";
 import { categoryPath, matchesCategory } from "./categories";
+import { matchesQuery } from "./search";
 import { openQuantity, type Workspace } from "./model";
 import { inventoryValuation, quantityValue, reportAmount, type UnitCost } from "./valuation";
 import type { ReportValue } from "./workbooks";
-
-export const valuationReports = {
-  valuation: "Inventory value and quantity",
-  categoryValue: "Value by main category",
-  subcategoryValue: "Value by subcategory",
-  categoryQuantity: "Quantity by category and subcategory",
-  employeeValue: "Employee inventory value",
-} as const;
-
-export type ValuationReport = keyof typeof valuationReports;
 
 type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; kind: string; currency: string };
 export type ValuationReportData = {
@@ -20,7 +12,7 @@ export type ValuationReportData = {
   summary: { units: number; unpriced: number; values: Map<string, bigint> };
 };
 
-export function valueReportData(workspace: Workspace, report: ValuationReport, filter: Filters): ValuationReportData {
+export function valueReportData(workspace: Workspace, report: ValuationReport, filter: Filters, search = ""): ValuationReportData {
   const inventory = inventoryValuation(workspace).filter(({ item, cost }) => {
     if (!matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory)) return false;
     if (filter.item && filter.item !== item.id) return false;
@@ -55,6 +47,7 @@ export function valueReportData(workspace: Workspace, report: ValuationReport, f
       if (quantity < 1) return [];
       const { item, cost } = row;
       const { main, sub } = label(item.categoryId);
+      if (!matchesQuery(search, employee?.name ?? "", entry.employeeId, department, item.name, item.id, main, sub, entry.id, cost?.currency ?? "Unpriced", quantity)) return [];
       include(quantity, cost);
       return [[employee?.name ?? entry.employeeId, department, item.name, main, sub, entry.id, quantity,
         cost?.currency ?? "Unpriced", cost ? reportAmount(quantityValue(cost, quantity)) : ""]];
@@ -63,11 +56,12 @@ export function valueReportData(workspace: Workspace, report: ValuationReport, f
   }
 
   if (report === "valuation") {
-    const rows = inventory.map(({ item, stock, cost }) => {
+    const rows = inventory.flatMap(({ item, stock, cost }) => {
       const { main, sub } = label(item.categoryId);
+      if (!matchesQuery(search, item.name, item.id, main, sub, item.kind, cost?.currency ?? "Unpriced", item.details?.fields.sku ?? "")) return [];
       include(stock.total, cost);
-      return [item.id, item.name, item.kind, main, sub, stock.available, stock.assigned, stock.total, cost?.currency ?? "Unpriced",
-        cost ? reportAmount(cost.minor) : "", cost ? reportAmount(quantityValue(cost, stock.total)) : "", cost?.source ?? ""];
+      return [[item.id, item.name, item.kind, main, sub, stock.available, stock.assigned, stock.total, cost?.currency ?? "Unpriced",
+        cost ? reportAmount(cost.minor) : "", cost ? reportAmount(quantityValue(cost, stock.total)) : "", cost?.source ?? ""]];
     });
     return { headings: ["Code", "Inventory item", "Tracking type", "Main category", "Subcategory", "Available", "Assigned", "Total units", "Currency", "Unit cost", "Stock value", "Cost source"], rows, summary };
   }
@@ -77,6 +71,7 @@ export function valueReportData(workspace: Workspace, report: ValuationReport, f
   for (const { item, stock, cost } of inventory) {
     if (!stock.total) continue;
     const { main, sub, mainId, subId } = label(item.categoryId);
+    if (!matchesQuery(search, main, sub, item.name, item.id, cost?.currency ?? "Unpriced")) continue;
     const identifiers = report === "categoryValue" ? [mainId] : [mainId, subId];
     const labels = report === "categoryValue" ? [main] : [main, sub];
     const currency = report === "categoryQuantity" ? undefined : cost?.currency ?? "Unpriced";

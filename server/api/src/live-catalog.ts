@@ -97,14 +97,23 @@ export function liveCatalog(db: Database) {
       }).from(stock).where(sql`${stock.available} > 0`)
         .groupBy(stock.categoryId, stock.kind, stock.currency).orderBy(stock.categoryId, stock.kind, stock.currency);
     },
-    async list(page: number, main?: string, sub?: string) {
+    async list(page: number, main?: string, sub?: string, search?: string, kind?: typeof schema.inventoryKind.enumValues[number]) {
       const pageSize = 50;
+      const terms = search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const lookup = sql`lower(concat_ws(' ', ${item.name}, ${item.code}, ${category.name},
+        (select root.name from inventory_categories as root where root.id = ${category.parentId})))`;
+      const searchConditions = terms.map((term) => sql`strpos(${lookup}, ${term}) > 0`);
       const rows = await db.select({
         id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name, categoryId: item.categoryId,
         available: available.mapWith(Number), unitCostMinor: unitCost.mapWith(Number), currency,
       }).from(item).innerJoin(category, eq(item.categoryId, category.id))
         .leftJoin(movement, eq(movement.itemId, item.id))
-        .where(and(main ? or(eq(category.id, main), eq(category.parentId, main)) : undefined, sub ? eq(category.id, sub) : undefined))
+        .where(and(
+          main ? or(eq(category.id, main), eq(category.parentId, main)) : undefined,
+          sub ? eq(category.id, sub) : undefined,
+          kind ? eq(item.kind, kind) : undefined,
+          ...searchConditions,
+        ))
         .groupBy(item.id, category.name).orderBy(asc(item.code))
         .offset((page - 1) * pageSize).limit(pageSize + 1);
       return { rows: rows.slice(0, pageSize), page, hasMore: rows.length > pageSize };

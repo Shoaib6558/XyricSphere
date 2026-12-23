@@ -1,37 +1,30 @@
-import { Download, Printer } from "lucide-react";
+import { Download, Printer, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { categoryLabel, matchesCategory } from "./categories";
+import { FilterToolbar, SearchField } from "./filter-controls";
+import { matchesQuery } from "./search";
 import { CategoryFields } from "./category-fields";
 import { inventoryValuation, moneyLabel, valueSummary } from "./valuation";
-import { valueReportData, valuationReports, type ValuationReport, type ValuationReportData } from "./valuation-reports";
+import { valueReportData, type ValuationReportData } from "./valuation-reports";
+import { reports, valuationReports, type Report, type ValuationReport } from "./report-types";
 import { actions, balances, maintenanceStatus, mostRecent, openQuantity, type Entry, type Workspace } from "./model";
 import { card, Empty, Field, fieldClass, secondary } from "./ui";
 import { downloadCsv, downloadWorkbook, printDocument, type ReportValue } from "./workbooks";
 
-export const reports = {
-  balances: "Stock balance report",
-  ...valuationReports,
-  register: "Complete inventory register",
-  available: "Available stock",
-  low: "Low stock",
-  damaged: "Damaged equipment",
-  allocated: "Employee asset allocation",
-  departments: "Department asset allocation",
-  clearance: "Employee clearance",
-  missing: "Missing and lost equipment",
-  maintenance: "Asset maintenance",
-  purchases: "Asset purchase history",
-  consumption: "Consumable issuance",
-  history: "Assignment and return history",
-  activity: "Prototype change history",
-};
-
-export type Report = keyof typeof reports;
 type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; status: string; kind: string; currency: string };
 const initial: Filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", status: "", kind: "", currency: "" };
 const stockReports: Report[] = ["balances", "register", "available", "low", "damaged"];
 const allocationReports: Report[] = ["allocated", "departments", "clearance"];
 const reportStatuses = ["Available", "Low stock", "Assigned", "Returned", "Damaged", "Under repair", "Missing", "Lost", "Archived", "Reported", "Under inspection", "Repaired", "Unrepairable", "Posted", "Unavailable", "Outstanding"];
+
+const numberColumns = /^(units|available|assigned|damaged|maintenance|total|stock value|unit cost|quantity|in maintenance|employees with equipment)\b/i;
+const codeColumns = new Set(["Code", "Assignment", "Record", "SKU"]);
+
+function reportCell(heading: string) {
+  if (numberColumns.test(heading)) return "text-right whitespace-nowrap tabular-nums";
+  if (codeColumns.has(heading)) return "whitespace-nowrap font-mono";
+  return "";
+}
 
 function state(entry: Entry, entries: Entry[]) {
   if (entry.action === "maintenance") return maintenanceStatus(entry);
@@ -40,8 +33,8 @@ function state(entry: Entry, entries: Entry[]) {
   return "Posted";
 }
 
-function reportData(workspace: Workspace, report: Report, filter: Filters): { headings: string[]; rows: ReportValue[][]; summary?: ValuationReportData["summary"] } {
-  if (Object.hasOwn(valuationReports, report)) return valueReportData(workspace, report as ValuationReport, filter);
+function reportData(workspace: Workspace, report: Report, filter: Filters, search: string): { headings: string[]; rows: ReportValue[][]; summary?: ValuationReportData["summary"] } {
+  if (Object.hasOwn(valuationReports, report)) return valueReportData(workspace, report as ValuationReport, filter, search);
   if (report === "activity") {
     return {
       headings: ["Date and time", "Change"],
@@ -126,12 +119,16 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
   workspace: Workspace; report: Report; initialEmployee?: string;
 }) {
   const [filter, setFilter] = useState({ ...initial, employee: initialEmployee });
+  const [search, setSearch] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
   const isValue = Object.hasOwn(valuationReports, report);
   const isStock = stockReports.includes(report) || (isValue && report !== "employeeValue");
   const isActivity = report === "activity";
-  const { headings, rows, summary } = reportData(workspace, report, filter);
+  const { headings, rows: reportRows, summary } = reportData(workspace, report, filter, search);
+  const rows = isValue ? reportRows : reportRows.filter((row) => matchesQuery(search, ...row));
+  const filterCount = Object.values(filter).filter(Boolean).length;
   const currencies = isValue && report !== "categoryQuantity" ? [...valueSummary(inventoryValuation(workspace)).totals.keys()].sort() : [];
   const departments = [...new Set([...workspace.employees.map((employee) => employee.department), ...workspace.entries.flatMap((entry) => entry.department ? [entry.department] : [])])].sort();
   const fileName = "xyric-sphere-" + report;
@@ -150,8 +147,7 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
     <section className={card} aria-labelledby="report-title">
       <div className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
         <div>
-          <h2 id="report-title" className="font-bold">{reports[report]}</h2>
-          <p className="mt-1 text-sm text-muted">{rows.length} {rows.length === 1 ? "record" : "records"}</p>
+          <h2 id="report-title" className="text-lg font-extrabold tracking-[-0.025em]">{reports[report]}</h2>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={secondary} onClick={() => downloadCsv(fileName, headings, rows)}><Download className="size-4" /> Export CSV</button>
@@ -160,7 +156,15 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
         </div>
       </div>
       {error && <p className="px-5 pb-3 text-sm text-danger" role="alert">{error}</p>}
-      <div className="grid gap-3 border-t border-line bg-canvas/50 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+      <div className="border-t border-line bg-canvas/45">
+        <FilterToolbar
+          search={<SearchField label="Search report results" placeholder="Search this report" value={search} onChange={setSearch} />}
+          summary={rows.length + (rows.length === 1 ? " record" : " records")}
+          actions={<button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className={secondary}>
+            <SlidersHorizontal className="size-4" aria-hidden="true" /> Filters{filterCount ? " (" + filterCount + ")" : ""}
+          </button>}
+          onReset={search.trim() || filterCount ? () => { setSearch(""); setFilter(initial); } : undefined}
+          filters={filtersOpen ? <>
         {!isStock && <>
           <Field label="From date"><input type="date" className={fieldClass} value={filter.from} max={filter.to || undefined} onChange={(event) => update("from", event.target.value)} /></Field>
           <Field label="To date"><input type="date" className={fieldClass} value={filter.to} min={filter.from || undefined} onChange={(event) => update("to", event.target.value)} /></Field>
@@ -190,6 +194,8 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
             </select></Field>}
           </>}
         </>}
+          </> : undefined}
+        />
       </div>
       {summary && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-xs sm:px-5" aria-label="Filtered report totals">
@@ -201,11 +207,11 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
         </div>
       )}
       {rows.length ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto focus-visible:outline-offset-[-2px]" tabIndex={0} aria-label="Scrollable report table">
           <table className="w-full text-left text-sm" aria-label={reports[report]}>
-            <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>{headings.map((label) => <th key={label} scope="col" className="px-4 py-3 whitespace-nowrap">{label}</th>)}</tr></thead>
+            <thead className="border-y border-line bg-canvas text-[11px] font-bold tracking-wide text-muted uppercase"><tr>{headings.map((label) => <th key={label} scope="col" className={"px-4 py-3 whitespace-nowrap " + reportCell(label)}>{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-line">
-              {rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="px-4 py-3">{value || (typeof value === "number" ? 0 : "—")}</td>)}</tr>)}
+              {rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className={"px-4 py-3 " + reportCell(headings[column])}>{value || (typeof value === "number" ? 0 : "—")}</td>)}</tr>)}
             </tbody>
           </table>
         </div>

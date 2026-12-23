@@ -85,7 +85,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
               <span className={"grid size-8 shrink-0 place-items-center rounded-lg sm:size-9 " + tone}><Icon className="size-4.5" aria-hidden="true" /></span>
               <h2 className="text-xs font-semibold text-muted sm:text-sm">{title}</h2>
             </div>
-            <p className="mt-3 text-[2rem] leading-none font-bold tracking-[-0.04em] tabular-nums">{numberFormat.format(value)}</p>
+            <p className="mt-3 text-[2rem] leading-none font-extrabold tracking-[-0.055em] tabular-nums">{numberFormat.format(value)}</p>
             <p className="mt-2 text-xs font-medium text-soft">{detail}</p>
           </article>
         ))}
@@ -106,7 +106,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
         <section className={card + " min-w-0 p-4 sm:p-5"} aria-labelledby="movements-title">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 id="movements-title" className="text-[17px] font-bold tracking-tight">{chartView}</h2>
+              <h2 id="movements-title" className="text-[17px] font-extrabold tracking-[-0.025em]">{chartView}</h2>
               <p className="mt-1 text-sm text-muted">{chartView === "Stock movements" ? "Units received and issued by month" : "Units by month"}</p>
             </div>
             <select aria-label="Inventory chart" className="self-start rounded-lg border border-line px-2 py-2 text-xs font-semibold text-muted" value={chartView} onChange={(event) => setChartView(event.target.value)}>
@@ -151,7 +151,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
         <section className={card + " p-4 sm:p-5"} aria-labelledby="category-title">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 id="category-title" className="text-[17px] font-bold tracking-tight">Inventory by category</h2>
+              <h2 id="category-title" className="text-[17px] font-extrabold tracking-[-0.025em]">Inventory by category</h2>
               <p className="mt-1 text-sm text-muted">Catalogue items across storage groups</p>
             </div>
             <button type="button" onClick={() => viewInventory()} className="rounded-md border border-line p-2 text-muted hover:bg-canvas" aria-label="Open inventory">
@@ -179,7 +179,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
       <div className="grid min-w-0 gap-5 xl:grid-cols-[1.65fr_1fr]">
         <section className={card + " min-w-0"} aria-labelledby="activity-title">
           <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
-            <div><h2 id="activity-title" className="text-[17px] font-bold tracking-tight">Recent activity</h2><p className="mt-1 text-sm text-muted">Latest posted inventory entries</p></div>
+            <div><h2 id="activity-title" className="text-[17px] font-extrabold tracking-[-0.025em]">Recent activity</h2><p className="mt-1 text-sm text-muted">Latest posted inventory entries</p></div>
             <div className="flex flex-wrap justify-end gap-2">
               <select aria-label="Recent activity type" value={activityView} onChange={(event) => setActivityView(event.target.value)} className="rounded border border-line px-2 py-1 text-xs font-semibold text-muted">
                 <option>All activity</option><option>Assignments</option><option>Returns</option>
@@ -210,7 +210,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
 
         <section className={card} aria-labelledby="low-title">
           <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
-            <div><h2 id="low-title" className="text-[17px] font-bold tracking-tight">Low stock alerts</h2><p className="mt-1 text-sm text-muted">Items that may need replenishment</p></div>
+            <div><h2 id="low-title" className="text-[17px] font-extrabold tracking-[-0.025em]">Low stock alerts</h2><p className="mt-1 text-sm text-muted">Items that may need replenishment</p></div>
             <span className="rounded-lg bg-warning-bg p-2 text-warning"><TriangleAlert aria-hidden="true" className="size-4" /></span>
           </div>
           {lowStock.length ? (

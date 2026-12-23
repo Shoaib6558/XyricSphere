@@ -1,19 +1,29 @@
 import { ChevronRight, X } from "lucide-react";
-import { reports, type Report } from "./reports";
+import { useState } from "react";
+import { SearchField } from "./filter-controls";
+import { matchesQuery } from "./search";
+import { Empty } from "./ui";
+import { reports, type Report } from "./report-types";
 
-const groups = [
+const groups: readonly { label: string; reports: readonly Report[] }[] = [
   { label: "Inventory", reports: ["balances", "register", "available", "low", "damaged", "missing"] },
   { label: "Valuation and quantities", reports: ["valuation", "categoryValue", "subcategoryValue", "categoryQuantity"] },
   { label: "Employees and departments", reports: ["allocated", "employeeValue", "departments", "clearance"] },
   { label: "Operations and history", reports: ["maintenance", "purchases", "consumption", "history", "activity"] },
-] as const satisfies readonly { label: string; reports: readonly Report[] }[];
+];
 
 type ReportMenuProps = { current?: Report; onSelect: (report: Report) => void };
 
 export function ReportMenu({ current, onSelect }: ReportMenuProps) {
+  const [search, setSearch] = useState("");
+  const filteredGroups = groups.map((group) => ({
+    ...group, reports: group.reports.filter((report) => matchesQuery(search, reports[report], group.label)),
+  })).filter((group) => group.reports.length);
   return (
     <nav aria-label="Report types" className="grid gap-4">
-      {groups.map((group) => (
+      <SearchField label="Find a report" placeholder="Find a report" value={search} onChange={setSearch} fullWidth />
+      {!filteredGroups.length && <Empty>No reports match your search.</Empty>}
+      {filteredGroups.map((group) => (
         <section key={group.label}>
           <h3 className="px-2 text-[11px] font-semibold text-muted">{group.label}</h3>
           <ul className="mt-1 grid gap-0.5">
@@ -43,7 +53,7 @@ export function ReportMenu({ current, onSelect }: ReportMenuProps) {
 
 export function ReportSidebar({ current, onSelect, onClose }: ReportMenuProps & { onClose: () => void }) {
   return (
-    <aside data-no-print aria-label="Report sidebar" className="sticky top-[65px] hidden max-h-[calc(100dvh-65px)] self-start overflow-y-auto border-r border-line bg-surface lg:block">
+    <aside data-no-print aria-label="Report sidebar" className="sticky top-[65px] hidden h-[calc(100dvh-65px)] self-start overflow-y-auto border-r border-line bg-surface lg:block">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3">
         <h2 className="text-sm font-bold">Report types</h2>
         <button type="button" onClick={onClose} className="rounded-md p-1.5 text-muted hover:bg-canvas" aria-label="Close report list">

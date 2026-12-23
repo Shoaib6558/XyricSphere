@@ -33,7 +33,7 @@ These routes are enabled when database, Redis, session secret, and web origin ar
 | `GET /api/v1/live/categories` | Signed in | List catalogue categories and parent IDs |
 | `POST /api/v1/live/categories` | Inventory manager or administrator | Create a main category from `name`, or include `parentId` to create a subcategory |
 | `GET /api/v1/live/valuation` | Signed in | Return held quantities and value in minor units by category, tracking type, and currency |
-| `GET /api/v1/live/items?page=1` | Signed in | Browse up to 50 items per page with quantity and reference cost. Optional `main` and `sub` query parameters take category IDs. |
+| `GET /api/v1/live/items?page=1` | Signed in | Browse up to 50 items per page with quantity and reference cost. Optional `main` and `sub` parameters take category IDs, `kind` filters tracking type, and `search` matches item codes, names, and categories before pagination. |
 | `POST /api/v1/live/items` | Inventory manager or administrator | Create an item from `name`, `categoryId`, and `kind`. Optionally include `unitCostMinor` and `currency` together. |
 | `GET /api/v1/live/movements` | Signed in | List the latest 50 posted stock movements |
 | `POST /api/v1/live/movements` | Inventory manager or administrator | Post a receipt or consumable issue from `itemId`, `kind`, `quantity`, `postingDate`, `reference`, and a UUID `idempotencyKey` |

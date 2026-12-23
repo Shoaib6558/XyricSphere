@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
+import { FilterToolbar, SearchField } from "../prototype/filter-controls";
+import { matchesQuery } from "../prototype/search";
 import { categoryPath, mainCategories } from "../prototype/categories";
 import { CategoryFields } from "../prototype/category-fields";
 import { moneyLabel } from "../prototype/valuation";
 import { SharedValuation, type SharedValue } from "./valuation";
 import { dateKey } from "../prototype/model";
 import { Badge, card, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+
+const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "" };
 
 const roles = { super_admin: "Super administrator", hr_manager: "HR manager", inventory_manager: "Inventory manager", viewer: "Viewer" };
 type Role = keyof typeof roles;
@@ -57,7 +61,10 @@ export function SharedWorkspace() {
   const [notice, setNotice] = useState("");
   const [main, setMain] = useState("");
   const [sub, setSub] = useState("");
-  const [catalogueFilter, setCatalogueFilter] = useState({ main: "", sub: "" });
+  const [catalogueFilter, setCatalogueFilter] = useState(emptyCatalogueFilter);
+  const [catalogueQuery, setCatalogueQuery] = useState("");
+  const [movementQuery, setMovementQuery] = useState("");
+  const [movementType, setMovementType] = useState("");
   const [attachmentView, setAttachmentView] = useState<{ record: AttachmentRecord; pending?: PendingAttachment }>();
   const pending = useRef<{ input: string; id: string } | undefined>(undefined);
   const occupied = useRef(false);
@@ -71,6 +78,8 @@ export function SharedWorkspace() {
     const query = new URLSearchParams({ page: String(page) });
     if (filters.main) query.set("main", filters.main);
     if (filters.sub) query.set("sub", filters.sub);
+    if (filters.search) query.set("search", filters.search);
+    if (filters.kind) query.set("kind", filters.kind);
     const [items, categories, movements, accounts, audit, capabilities, valuation] = await Promise.all([
       request<ItemPage>("/items?" + query.toString()),
       request<Category[]>("/categories"),
@@ -140,7 +149,7 @@ export function SharedWorkspace() {
     });
   }
 
-  function filterCatalogue(value: { main: string; sub: string }) {
+  function filterCatalogue(value: typeof emptyCatalogueFilter) {
     if (!account) return;
     void run(async () => {
       setData(await readData(account, 1, value));
@@ -192,6 +201,8 @@ export function SharedWorkspace() {
     });
   }
 
+  const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
+    && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movement.action === "receipt" ? "Receipt" : "Consumable issue")) ?? [];
   const manages = account?.role === "super_admin" || account?.role === "inventory_manager";
 
   return (
@@ -211,8 +222,8 @@ export function SharedWorkspace() {
       </header>
       <main className="mx-auto grid max-w-6xl gap-5 px-5 py-7">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Shared workspace</h1>
-          <p className="mt-1 text-sm text-muted">PostgreSQL inventory and stock records for your organization.</p>
+          <h1 className="text-[2rem] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">Shared workspace</h1>
+          <p className="mt-1.5 text-sm font-medium text-muted">Manage shared inventory, stock postings, and account access.</p>
         </div>
         {error && <p role="alert" className="rounded-lg bg-danger-bg p-3 text-sm text-danger">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-success-bg p-3 text-sm text-success">{notice}</p>}
@@ -230,7 +241,7 @@ export function SharedWorkspace() {
             {manages && (
               <div className="grid gap-4 md:grid-cols-2">
                 <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className={card + " grid content-start gap-3 p-5"}>
-                  <h2 id="create-catalogue-item" className="text-lg font-bold">Add catalogue item</h2>
+                  <h2 id="create-catalogue-item" className="text-lg font-extrabold tracking-tight">Add catalogue item</h2>
                   <Field label="Item name"><input className={fieldClass} name="name" maxLength={100} required /></Field>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <CategoryFields categories={data.categories} main={main} sub={sub} required
@@ -247,7 +258,7 @@ export function SharedWorkspace() {
                   <button className={primary} disabled={busy}>Add item</button>
                 </form>
                 <form onSubmit={postStock} aria-labelledby="post-shared-stock" className={card + " grid content-start gap-3 p-5"}>
-                  <h2 id="post-shared-stock" className="text-lg font-bold">Post stock movement</h2>
+                  <h2 id="post-shared-stock" className="text-lg font-extrabold tracking-tight">Post stock movement</h2>
                   <Field label="Inventory item">
                     <select className={fieldClass} name="itemId" defaultValue="" required>
                       <option disabled value="">Select an item from this page</option>
@@ -289,11 +300,30 @@ export function SharedWorkspace() {
                   <button className={secondary} disabled={busy || !data.items.hasMore} onClick={() => void run(async () => setData(await readData(account, data.items.page + 1)))}>Next</button>
                 </div>
               </div>
-              <div className="grid gap-2 px-5 pb-3 sm:grid-cols-2">
-                <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
-                  onMain={(id) => filterCatalogue({ main: id, sub: "" })} onSub={(id) => filterCatalogue({ ...catalogueFilter, sub: id })} />
+              <div className="border-t border-line bg-canvas/45">
+                <FilterToolbar search={
+                  <form className="flex w-full items-center gap-2 sm:max-w-sm" onSubmit={(event) => {
+                    event.preventDefault();
+                    filterCatalogue({ ...catalogueFilter, search: catalogueQuery.trim().slice(0, 120) });
+                  }}>
+                    <SearchField label="Search shared catalogue" value={catalogueQuery} onChange={setCatalogueQuery} placeholder="Search item, code, or category" />
+                    <button className={secondary} disabled={busy}>Search</button>
+                  </form>
+                }
+                  summary={data.items.rows.length + " items on this page"}
+                  onReset={catalogueQuery.trim() || Object.values(catalogueFilter).some(Boolean) ? () => { setCatalogueQuery(""); filterCatalogue(emptyCatalogueFilter); } : undefined}
+                  filters={<>
+                    <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
+                      onMain={(id) => filterCatalogue({ ...catalogueFilter, main: id, sub: "" })} onSub={(id) => filterCatalogue({ ...catalogueFilter, sub: id })} />
+                    <Field label="Tracking type">
+                      <select className={fieldClass} disabled={busy} value={catalogueFilter.kind} onChange={(event) => filterCatalogue({ ...catalogueFilter, kind: event.target.value })}>
+                        <option value="">All tracking types</option><option value="fixed_asset">Fixed asset</option><option value="consumable">Consumable</option>
+                      </select>
+                    </Field>
+                  </>}
+                />
               </div>
-              <Table name="Shared catalogue" headers={["Code", "Item", "Main category", "Subcategory", "Tracking", "Available", "Stock value", ...(data.attachments ? ["Files"] : [])]}
+              <Table name="Shared catalogue" empty={Object.values(catalogueFilter).some(Boolean) ? "No catalogue items match your filters." : "No catalogue items yet."} headers={["Code", "Item", "Main category", "Subcategory", "Tracking", "Available", "Stock value", ...(data.attachments ? ["Files"] : [])]}
                 rows={data.items.rows.map((item) => {
                   const { main, sub } = categoryPath(data.categories, item.categoryId);
                   return [item.code, item.name, main?.name ?? item.category, sub?.name ?? "None", item.kind === "consumable" ? "Consumable" : "Fixed asset", item.available,
@@ -303,9 +333,17 @@ export function SharedWorkspace() {
                 })} />
             </section>
             <section className={card + " overflow-hidden"}>
-              <h2 className="p-5 text-lg font-bold">Recent stock movements</h2>
-              <Table name="Recent stock movements" headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
-                rows={data.movements.map((movement) => [movement.item, movement.action === "receipt" ? "Receipt" : "Issue", movement.quantity, movement.postingDate, movement.reference,
+              <h2 className="px-5 pt-5 text-lg font-extrabold tracking-tight">Recent stock movements</h2>
+              <FilterToolbar search={<SearchField label="Search recent movements" placeholder="Search item or reference" value={movementQuery} onChange={setMovementQuery} />}
+                summary={movements.length + " of " + data.movements.length + " movements"}
+                onReset={movementQuery.trim() || movementType ? () => { setMovementQuery(""); setMovementType(""); } : undefined}
+                filters={<Field label="Movement type">
+                  <select value={movementType} className={fieldClass} onChange={(event) => setMovementType(event.target.value)}>
+                    <option value="">All movements</option><option value="receipt">Receipt</option><option value="consumable_issue">Consumable issue</option>
+                  </select>
+                </Field>} />
+              <Table name="Recent stock movements" empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."} headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
+                rows={movements.map((movement) => [movement.item, movement.action === "receipt" ? "Receipt" : "Issue", movement.quantity, movement.postingDate, movement.reference,
                   ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
                     onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
             </section>
@@ -345,12 +383,12 @@ export function SharedWorkspace() {
   );
 }
 
-function Table({ name, headers, rows }: { name: string; headers: string[]; rows: ReactNode[][] }) {
-  if (!rows.length) return <Empty>No records yet.</Empty>;
+function Table({ name, headers, rows, empty = "No records yet." }: { name: string; headers: string[]; rows: ReactNode[][]; empty?: string }) {
+  if (!rows.length) return <Empty>{empty}</Empty>;
   return (
     <div className="overflow-x-auto">
       <table aria-label={name} className="w-full text-left text-sm">
-        <thead className="bg-canvas text-xs text-muted"><tr>{headers.map((label) => <th key={label} scope="col" className="px-4 py-3 whitespace-nowrap">{label}</th>)}</tr></thead>
+        <thead className="bg-canvas text-[11px] font-bold tracking-wide text-muted uppercase"><tr>{headers.map((label) => <th key={label} scope="col" className="px-4 py-3 whitespace-nowrap">{label}</th>)}</tr></thead>
         <tbody className="divide-y divide-line">{rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="px-4 py-3">{value}</td>)}</tr>)}</tbody>
       </table>
     </div>
