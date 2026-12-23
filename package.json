@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit && tsc -b packages/db server/api",
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
-    "test": "node --import tsx --test server/api/test/*.test.ts"
+    "test": "node --import tsx --test server/api/test/*.test.ts app/prototype/test/*.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",

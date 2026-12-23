@@ -12,6 +12,10 @@ XyricSphere is a standalone npm workspace with the same technology choices as Ne
 | 6. Maintenance and clearance | Add maintenance history, employee clearance, and photo evidence. Verify asset availability follows its lifecycle. | Planned |
 | 7. Reporting and release | Add live dashboards, charting, exports, backups, and deployment checks. Use background jobs for long-running imports, exports, and notifications. | Planned |
 
+## Interactive prototype
+
+The web app includes sample data and browser-local workflows for catalogue items, employees, receipts, assignments, returns, consumables, maintenance, and entry photos. The phase statuses above track delivery of the protected, server-backed application.
+
 ## Architecture
 
 - `app/` owns the Next.js web application.

@@ -1,11 +1,41 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #f3f6fa;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "Trebuchet MS", sans-serif;
+  --font-mono: "Cascadia Mono", ui-monospace, monospace;
+  --color-canvas: #f4f6fa;
   --color-surface: #ffffff;
-  --color-ink: #13243b;
-  --color-muted: #4b6079;
-  --color-line: #d6e0eb;
-  --color-brand: #164f9e;
-  --color-tint: #eaf2ff;
+  --color-ink: #14223a;
+  --color-muted: #53647c;
+  --color-soft: #66758a;
+  --color-line: #e1e7ef;
+  --color-brand: #235edc;
+  --color-brand-hover: #194caf;
+  --color-tint: #eaf1ff;
+  --color-navy: #132349;
+  --color-navy-deep: #111c3a;
+  --color-sidebar-text: #a9bad8;
+  --color-sidebar-active: #263b67;
+  --color-success: #16674b;
+  --color-success-bg: #e7f6ed;
+  --color-warning: #88520c;
+  --color-warning-bg: #fff2d9;
+  --color-danger: #a63042;
+  --color-danger-bg: #fff0f2;
+  --color-violet: #6542a5;
+  --color-violet-bg: #f0eafe;
+  --color-chart-blue: #2c66e1;
+  --color-chart-light: #a8c2fd;
+}
+
+@layer base {
+  button, select { cursor: pointer; }
+  button:disabled, select:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@media print {
+  [data-no-print] { display: none !important; }
+  body { background: white; }
 }

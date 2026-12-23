@@ -1,0 +1,441 @@
+"use client";
+
+import {
+  ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
+  Check, ChevronRight, ClipboardList, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Tag, Users, Wrench,
+} from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Dashboard } from "./dashboard";
+import { EntryForm, ItemForm } from "./forms";
+import { Directory, EntryList, entryBadge, InventoryList, Reports } from "./lists";
+import {
+  actions, addItem, attachPhotos, balances, formatDate, nextCode, openQuantity, postEntry,
+  type Action, type EntryInput, type ItemInput, type Photo, type Workspace,
+} from "./model";
+import { updateWorkspace } from "./storage";
+import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
+
+const navigation = [
+  { label: "Workspace", items: [
+    { view: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { view: "inventory", label: "Inventory", icon: Boxes },
+    { view: "categories", label: "Categories", icon: Tag },
+    { view: "employees", label: "Employees", icon: Users },
+  ] },
+  { label: "Operations", items: [
+    { view: "inward", label: "Stock Inward", icon: ArrowDownToLine },
+    { view: "assign", label: "Assignments", icon: ClipboardList },
+    { view: "return", label: "Returns", icon: RotateCcw },
+    { view: "issue", label: "Consumables", icon: ArrowLeftRight },
+    { view: "maintenance", label: "Maintenance", icon: Wrench },
+  ] },
+  { label: "Insights", items: [
+    { view: "reports", label: "Reports", icon: ChartNoAxesColumnIncreasing },
+  ] },
+] as const;
+
+type NavItem = typeof navigation[number]["items"][number];
+type View = NavItem["view"] | "activity";
+type Overlay =
+  | { type: "new" | "navigation" | "newCategory" | "newEmployee" }
+  | { type: "itemForm"; id?: string }
+  | { type: "entryForm"; action: Action; item?: string }
+  | { type: "item" | "entry" | "employee"; id: string };
+
+const actionIcons = { inward: ArrowDownToLine, assign: ClipboardList, return: RotateCcw, issue: ArrowLeftRight, maintenance: Wrench };
+
+const pageCopy: Record<View, [string, string]> = {
+  dashboard: ["Inventory overview", "Monitor office inventory, employee allocations, and stock activity."],
+  inventory: ["Inventory", "Track fixed assets and consumables across storage locations."],
+  categories: ["Categories", "Organize inventory items into stock and asset groups."],
+  employees: ["Employees", "Find employees and review equipment currently assigned to them."],
+  inward: ["Stock inward", "Post receipts and review stock delivered to the office."],
+  assign: ["Asset assignments", "Issue equipment and track employee allocations."],
+  return: ["Asset returns", "Record returns and their physical condition."],
+  issue: ["Consumables", "Issue supplies and review consumption by employee."],
+  maintenance: ["Asset maintenance", "Track items in maintenance and return them to available stock when complete."],
+  reports: ["Reports", "Review current inventory balances and export a stock report."],
+  activity: ["Inventory activity", "Review posted receipts, assignments, returns, issues, and maintenance."],
+};
+
+function isAction(view: View): view is Action {
+  return Object.hasOwn(actions, view);
+}
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-white shadow-sm">
+        <Package className="size-[21px]" aria-hidden="true" strokeWidth={2.15} />
+      </span>
+      <div>
+        <p className="text-[18px] leading-none font-bold tracking-[-0.04em]">XyricSphere</p>
+        <p className="mt-1 text-[10px] leading-none font-medium tracking-wide opacity-75">Office inventory</p>
+      </div>
+    </div>
+  );
+}
+
+function Navigation({ view, onNavigate, mobile = false }: { view: View; onNavigate: (view: View) => void; mobile?: boolean }) {
+  return (
+    <nav aria-label="Main navigation" className="space-y-5">
+      {navigation.map((group) => (
+        <div key={group.label}>
+          <p className={"mb-2 px-3 text-[10px] font-bold tracking-[0.13em] uppercase " + (mobile ? "text-soft" : "text-sidebar-text")}>{group.label}</p>
+          <ul className="space-y-0.5">
+            {group.items.map(({ view: page, label, icon: Icon }) => {
+              const active = page === view;
+              const colors = mobile
+                ? active ? "bg-tint text-brand" : "text-muted hover:bg-canvas"
+                : active ? "bg-sidebar-active text-white" : "text-sidebar-text hover:bg-sidebar-active/55 hover:text-white";
+              return (
+                <li key={page}>
+                  <button
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onNavigate(page)}
+                    className={"relative flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] font-semibold " + colors}
+                  >
+                    {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-chart-light" />}
+                    <Icon className="size-[17px] shrink-0" aria-hidden="true" strokeWidth={1.8} /> {label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div><dt className="text-xs text-muted">{label}</dt><dd className="mt-1 text-sm font-semibold">{value}</dd></div>;
+}
+
+function AttachmentSection({ current, busy, onSave }: { current: Photo[]; busy: boolean; onSave: (photos: Photo[], done: () => void) => void }) {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  return (
+    <section className="grid gap-3 pt-2" aria-label="Record photos">
+      <h3 className="flex items-center gap-2 text-sm font-bold"><Camera className="size-4 text-brand" aria-hidden="true" /> Photos</h3>
+      <PhotoGallery photos={current} />
+      <PhotoPicker photos={photos} onChange={setPhotos} existing={current.length} busy={busy} />
+      {photos.length > 0 && (
+        <div className="flex justify-end">
+          <button disabled={busy} className={primary} onClick={() => onSave(photos, () => setPhotos([]))}>{busy ? "Saving…" : "Save photos"}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Prototype() {
+  const [workspace, setWorkspace] = useState<Workspace>();
+  const [view, setView] = useState<View>("dashboard");
+  const [overlay, setOverlay] = useState<Overlay>();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const working = useRef(false);
+  const main = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    updateWorkspace((current) => current).then((data) => {
+      if (active) setWorkspace(data);
+    }).catch(() => {
+      if (active) setError("Browser storage is unavailable. Reload in a browser that allows site storage.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+
+  function navigate(next: View, inventoryFilter = "all") {
+    setView(next);
+    setSearch("");
+    setFilter(inventoryFilter);
+    setOverlay(undefined);
+    setError("");
+    window.scrollTo({ top: 0 });
+    main.current?.focus();
+  }
+
+  function show(next?: Overlay) {
+    if (working.current) return;
+    setError("");
+    setOverlay(next);
+  }
+
+  function persist(update: (current: Workspace) => Workspace, message: string, done?: (current: Workspace) => void) {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError("");
+    void updateWorkspace(update).then((data) => {
+      setWorkspace(data);
+      setNotice(message);
+      done?.(data);
+    }).catch((failure: unknown) => {
+      setError(failure instanceof Error ? failure.message : "The change could not be saved.");
+    }).finally(() => {
+      working.current = false;
+      setBusy(false);
+    });
+  }
+
+  function saveItem(input: ItemInput, id?: string) {
+    persist((data) => addItem(data, input, id), id ? "Inventory item updated." : "Inventory item added.", (data) => {
+      setOverlay({ type: "item", id: id ?? data.items.at(-1)!.id });
+    });
+  }
+
+  function saveEntry(input: EntryInput) {
+    persist((data) => postEntry(data, input), "Entry posted and stock balances updated.", (data) => {
+      setOverlay({ type: "entry", id: data.entries.at(-1)!.id });
+    });
+  }
+
+  function addDirectoryRecord(event: FormEvent<HTMLFormElement>, employee: boolean) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const name = String(values.get("name") ?? "").trim();
+    const department = String(values.get("department") ?? "").trim();
+    const role = String(values.get("role") ?? "").trim();
+
+    persist((data) => {
+      if (!name) throw new Error("Enter a name.");
+      if (employee) {
+        if (!department || !role) throw new Error("Enter the department and designation.");
+        const id = nextCode("EMP", data.employees);
+        return { ...data, employees: [...data.employees, { id, name, department, role }] };
+      }
+      if (data.categories.some((category) => category.name.toLowerCase() === name.toLowerCase())) throw new Error("This category already exists.");
+      const id = nextCode("CAT", data.categories);
+      return { ...data, categories: [...data.categories, { id, name }] };
+    }, employee ? "Employee added." : "Category added.", () => setOverlay(undefined));
+  }
+
+  function openEntry(id: string) {
+    show({ type: "entry", id });
+  }
+
+  function openPrimary() {
+    if (view === "inventory") show({ type: "itemForm" });
+    else if (view === "categories") show({ type: "newCategory" });
+    else if (view === "employees") show({ type: "newEmployee" });
+    else if (isAction(view)) show({ type: "entryForm", action: view });
+    else show({ type: "new" });
+  }
+
+  const [title, summary] = pageCopy[view];
+  const navLabel = navigation.flatMap<NavItem>((group) => group.items).find((item) => item.view === view)?.label ?? "Activity";
+  const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
+    view === "categories" ? "Add category" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
+  const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
+  const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
+  const selectedEntry = overlay?.type === "entry" ? workspace?.entries.find((entry) => entry.id === overlay.id) : undefined;
+  const selectedEmployee = overlay?.type === "employee" ? workspace?.employees.find((employee) => employee.id === overlay.id) : undefined;
+  const linkedItem = selectedEntry && workspace?.items.find((item) => item.id === selectedEntry.itemId);
+  const linkedEmployee = selectedEntry && workspace?.employees.find((employee) => employee.id === selectedEntry.employeeId);
+  const itemBalance = selectedItem && workspace ? balances(selectedItem, workspace.entries) : undefined;
+  const displayError = error ? <p role="alert" className="mb-4 rounded-lg bg-danger-bg px-4 py-2.5 text-sm text-danger">{error}</p> : null;
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
+      <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-surface focus:p-3">Skip to content</a>
+      <aside data-no-print className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
+        <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand /></div>
+        <div className="flex-1 px-3 py-5"><Navigation view={view} onNavigate={navigate} /></div>
+        <div className="mx-3 mb-4 flex items-center gap-2.5 rounded-lg border border-sidebar-active bg-navy px-3 py-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-xs font-bold text-white">XS</span>
+          <div><p className="text-xs font-semibold">Demo workspace</p><p className="mt-1 text-[11px] text-sidebar-text">HR &amp; Administration</p></div>
+        </div>
+      </aside>
+      <div className="min-w-0">
+        <header data-no-print className="sticky top-0 z-20 flex min-h-[65px] items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-7">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button type="button" className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open navigation" onClick={() => show({ type: "navigation" })}>
+              <Menu className="size-5" />
+            </button>
+            <div className="lg:hidden"><Brand /></div>
+            <div className="hidden items-center gap-2 text-[13px] lg:flex">
+              <span className="text-muted">Workspace</span><ChevronRight className="size-3.5 text-soft" aria-hidden="true" /><strong>{navLabel}</strong>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <span className="hidden rounded-full bg-tint px-2.5 py-1 text-xs font-semibold text-brand sm:inline">Prototype</span>
+            <button
+              type="button"
+              aria-label="Find inventory items"
+              onClick={() => { navigate("inventory"); requestAnimationFrame(() => main.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()); }}
+              className="flex min-h-9 items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 text-sm text-muted hover:bg-tint"
+            >
+              <Search aria-hidden="true" className="size-4" /><span className="hidden sm:inline">Find inventory</span>
+            </button>
+            <button type="button" onClick={() => navigate("inventory", "low")} aria-label="Low stock alerts" className="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-canvas">
+              <Bell className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <main id="workspace-main" ref={main} tabIndex={-1} className="mx-auto max-w-[96rem] px-4 pt-6 pb-10 outline-none sm:px-6 lg:px-7 lg:pt-7">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-[1.9rem] leading-tight font-bold tracking-[-0.042em] sm:text-[2.3rem]">{title}</h1>
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{summary}</p>
+            </div>
+            <div data-no-print className="flex items-center gap-3">
+              {view === "dashboard" && <span className="hidden text-xs font-medium text-muted md:block">{currentDate}</span>}
+              <button type="button" onClick={openPrimary} disabled={!workspace} className={primary}><Plus className="size-4" aria-hidden="true" />{primaryLabel}</button>
+            </div>
+          </div>
+
+          {!overlay && displayError}
+          {!workspace && !error && <div className={card}><Empty>Loading workspace…</Empty></div>}
+          {workspace && view === "dashboard" && (
+            <Dashboard workspace={workspace} viewInventory={(low) => navigate("inventory", low ? "low" : "all")} viewActivity={() => navigate("activity")} openEntry={openEntry} />
+          )}
+          {workspace && view === "inventory" && (
+            <InventoryList workspace={workspace} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
+          )}
+          {workspace && (view === "activity" || isAction(view)) && (
+            <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
+          )}
+          {workspace && (view === "employees" || view === "categories") && (
+            <Directory workspace={workspace} view={view} openEmployee={(id) => show({ type: "employee", id })} openCategory={(name) => navigate("inventory", name)} />
+          )}
+          {workspace && view === "reports" && <Reports workspace={workspace} />}
+          <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser.</p>
+        </main>
+      </div>
+
+      {overlay?.type === "navigation" && (
+        <Dialog key="navigation" title="Navigate workspace" onClose={() => show()}>
+          <Navigation view={view} onNavigate={navigate} mobile />
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "new" && (
+        <Dialog key="new" title="New entry" description="Choose the type of record to create." onClose={() => show()}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {Object.entries(actions).map(([action, settings]) => {
+              const key = action as Action;
+              const Icon = actionIcons[key];
+              return (
+                <button key={key} onClick={() => show({ type: "entryForm", action: key })} className={secondary + " justify-start"}>
+                  <Icon className="size-4 text-brand" aria-hidden="true" /> {settings.name}
+                </button>
+              );
+            })}
+            <button onClick={() => show({ type: "itemForm" })} className={secondary + " justify-start"}><Boxes className="size-4 text-brand" /> Inventory item</button>
+          </div>
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "itemForm" && (
+        <Dialog key={"itemForm-" + overlay.id} title={selectedItem ? "Edit inventory item" : "Add inventory item"} onClose={() => show()}>
+          {displayError}
+          <ItemForm workspace={workspace} item={selectedItem} busy={busy} onSave={(input) => saveItem(input, overlay.id)} onClose={() => show()} />
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "entryForm" && (
+        <Dialog key={"entryForm-" + overlay.action} title={"New " + actions[overlay.action].name.toLowerCase()} onClose={() => show()}>
+          {displayError}
+          <EntryForm workspace={workspace} action={overlay.action} initialItem={overlay.item} busy={busy} onSave={saveEntry} onClose={() => show()} />
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "item" && selectedItem && itemBalance && (
+        <Dialog key={selectedItem.id} title={selectedItem.name} description={selectedItem.id + " · " + selectedItem.kind} onClose={() => show()}>
+          {displayError}
+          <div className="grid gap-5">
+            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3">
+              <Detail label="Location" value={selectedItem.location} /><Detail label="Available" value={itemBalance.available} />
+              <Detail label="Assigned" value={itemBalance.assigned} /><Detail label="Damaged" value={itemBalance.damaged} />
+              <Detail label="In maintenance" value={itemBalance.repair} /><Detail label="Serial number" value={selectedItem.serial || "—"} />
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <button className={secondary} onClick={() => show({ type: "itemForm", id: selectedItem.id })}>Edit item</button>
+              <button className={secondary} onClick={() => show({ type: "entryForm", action: "inward", item: selectedItem.id })}>Receive stock</button>
+            </div>
+            <AttachmentSection current={selectedItem.photos} busy={busy} onSave={(photos, done) => {
+              persist((data) => ({ ...data, items: attachPhotos(data.items, selectedItem.id, photos) }), "Photos saved to " + selectedItem.id + ".", done);
+            }} />
+          </div>
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "entry" && selectedEntry && (
+        <Dialog key={selectedEntry.id} title={actions[selectedEntry.action].name} description={selectedEntry.id + " · " + formatDate(selectedEntry.date)} onClose={() => show()}>
+          {displayError}
+          <div className="grid gap-5">
+            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3">
+              <Detail label="Inventory item" value={linkedItem?.name ?? selectedEntry.itemId} />
+              <Detail label="Quantity" value={selectedEntry.quantity} />
+              <Detail label="Status" value={entryBadge(selectedEntry, workspace.entries)} />
+              {linkedEmployee && <Detail label="Employee" value={linkedEmployee.name} />}
+              {selectedEntry.reference && <Detail label="Reference" value={selectedEntry.reference} />}
+              {selectedEntry.action === "assign" && <Detail label="Outstanding quantity" value={openQuantity(selectedEntry, workspace.entries)} />}
+            </dl>
+            {selectedEntry.notes && <p className="text-sm wrap-break-word text-muted">{selectedEntry.notes}</p>}
+            {selectedEntry.action === "assign" && openQuantity(selectedEntry, workspace.entries) > 0 && (
+              <div><button className={secondary} onClick={() => show({ type: "entryForm", action: "return", item: selectedEntry.id })}><RotateCcw className="size-4" /> Record return</button></div>
+            )}
+            {selectedEntry.action === "maintenance" && !selectedEntry.completed && (
+              <div><button disabled={busy} className={secondary} onClick={() => persist((data) => ({
+                ...data, entries: data.entries.map((entry) => entry.id === selectedEntry.id ? { ...entry, completed: true } : entry),
+              }), "Maintenance complete. Stock is available.")}>Complete maintenance</button></div>
+            )}
+            <AttachmentSection current={selectedEntry.photos} busy={busy} onSave={(photos, done) => {
+              persist((data) => ({ ...data, entries: attachPhotos(data.entries, selectedEntry.id, photos) }), "Photos saved to " + selectedEntry.id + ".", done);
+            }} />
+          </div>
+        </Dialog>
+      )}
+
+      {workspace && (overlay?.type === "newEmployee" || overlay?.type === "newCategory") && (
+        <Dialog key={overlay.type} title={overlay.type === "newEmployee" ? "Add employee" : "Add category"} onClose={() => show()}>
+          {displayError}
+          <form className="grid gap-4" onSubmit={(event) => addDirectoryRecord(event, overlay.type === "newEmployee")}>
+            <Field label="Name"><input autoFocus name="name" className={fieldClass} required maxLength={90} /></Field>
+            {overlay.type === "newEmployee" && (
+              <>
+                <Field label="Department"><input name="department" className={fieldClass} required maxLength={70} /></Field>
+                <Field label="Designation"><input name="role" className={fieldClass} required maxLength={70} /></Field>
+              </>
+            )}
+            <div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => show()}>Cancel</button><button className={primary} disabled={busy}>{busy ? "Saving…" : "Save record"}</button></div>
+          </form>
+        </Dialog>
+      )}
+
+      {workspace && selectedEmployee && (
+        <Dialog key={selectedEmployee.id} title={selectedEmployee.name} description={selectedEmployee.id + " · " + selectedEmployee.department} onClose={() => show()}>
+          <p className="mb-4 text-sm text-muted">{selectedEmployee.role}</p>
+          <h3 className="text-sm font-bold">Assigned equipment</h3>
+          <div className="mt-2 divide-y divide-line">
+            {workspace.entries.filter((entry) => entry.action === "assign" && entry.employeeId === selectedEmployee.id && openQuantity(entry, workspace.entries) > 0).map((entry) => (
+              <button key={entry.id} onClick={() => openEntry(entry.id)} className="flex w-full items-center justify-between gap-2 rounded px-1 py-2 text-left text-sm hover:bg-canvas">
+                {workspace.items.find((item) => item.id === entry.itemId)?.name}
+                <Badge>{openQuantity(entry, workspace.entries)} assigned <ArrowUpRight className="ml-1 size-3" /></Badge>
+              </button>
+            ))}
+          </div>
+          {!workspace.entries.some((entry) => entry.action === "assign" && entry.employeeId === selectedEmployee.id && openQuantity(entry, workspace.entries) > 0) && <Empty>No equipment is currently assigned.</Empty>}
+        </Dialog>
+      )}
+
+      <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-30 max-w-[calc(100%-2rem)]">
+        {notice && <p className="flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold shadow-lg"><Check className="size-4 text-success" />{notice}</p>}
+      </div>
+    </div>
+  );
+}

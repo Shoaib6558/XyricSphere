@@ -2,7 +2,7 @@
 
 XyricSphere is a standalone HR inventory and office asset management application for equipment, consumables, employee assignments, returns, and stock movements.
 
-The current foundation includes a Next.js web shell, an independent Express API, and a PostgreSQL schema managed by Drizzle. The API currently exposes health checks. See the roadmap for the status of login, inventory forms, posting, and photo attachments.
+The Next.js app currently runs an interactive prototype with sample inventory, employees, posting, stock reports, and photo attachments. Its demo records and photos are stored in this browser through IndexedDB. The separate Express API exposes health checks, backed by the initial PostgreSQL and Drizzle foundation. Production authentication, database-backed business records, and private photo storage remain in the roadmap.
 
 ## Start here
 

@@ -1,0 +1,168 @@
+import { useState, type FormEvent } from "react";
+import {
+  actions, balances, conditions, dateKey, nextCode, openQuantity,
+  type Action, type Condition, type EntryInput, type Item, type ItemInput, type Kind, type Photo, type Workspace,
+} from "./model";
+import { Badge, Field, fieldClass, PhotoPicker, primary, secondary } from "./ui";
+
+function value(data: FormData, field: string) {
+  return String(data.get(field) ?? "").trim();
+}
+
+function FormActions({ text, busy, onClose }: { text: string; busy: boolean; onClose: () => void }) {
+  return (
+    <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+      <button type="button" className={secondary} onClick={onClose} disabled={busy}>Cancel</button>
+      <button type="submit" className={primary} disabled={busy}>{busy ? "Saving…" : text}</button>
+    </footer>
+  );
+}
+
+export function ItemForm({ workspace, item, busy, onSave, onClose }: {
+  workspace: Workspace; item?: Item; busy: boolean; onSave: (input: ItemInput) => void; onClose: () => void;
+}) {
+  const [kind, setKind] = useState<Kind>(item?.kind ?? "Fixed asset");
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const locked = item && workspace.entries.some((entry) => entry.itemId === item.id);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    onSave({
+      name: value(data, "name"),
+      categoryId: value(data, "category"),
+      kind,
+      serial: locked ? item.serial : value(data, "serial"),
+      opening: item?.opening ?? Number(value(data, "opening")),
+      minimum: Number(value(data, "minimum")),
+      location: value(data, "location"),
+      photos,
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-5">
+      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Item name">
+          <input autoFocus name="name" defaultValue={item?.name} className={fieldClass} maxLength={90} required />
+        </Field>
+        <Field label="Item code">
+          <input readOnly value={item?.id ?? nextCode("ITM", workspace.items)} className={fieldClass + " bg-canvas font-mono text-muted"} />
+        </Field>
+        <Field label="Category">
+          <select name="category" defaultValue={item?.categoryId ?? ""} className={fieldClass} required>
+            <option value="" disabled>Choose a category</option>
+            {workspace.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Tracking type">
+          <select value={kind} onChange={(event) => setKind(event.target.value as Kind)} disabled={Boolean(locked)} className={fieldClass}>
+            <option>Fixed asset</option><option>Consumable</option>
+          </select>
+        </Field>
+        {kind === "Fixed asset" && (
+          <Field label="Serial number">
+            <input name="serial" defaultValue={item?.serial} disabled={Boolean(locked)} className={fieldClass} maxLength={60} placeholder="Optional" />
+          </Field>
+        )}
+        <Field label="Storage location">
+          <input name="location" defaultValue={item?.location} className={fieldClass} maxLength={70} required />
+        </Field>
+        {!item && (
+          <Field label="Opening quantity">
+            <input type="number" name="opening" defaultValue="0" min="0" max="100000" className={fieldClass} required />
+          </Field>
+        )}
+        <Field label="Minimum stock level">
+          <input type="number" name="minimum" defaultValue={item?.minimum ?? 0} min="0" max="100000" className={fieldClass} required />
+        </Field>
+      </fieldset>
+      <PhotoPicker photos={photos} onChange={setPhotos} existing={item?.photos.length} busy={busy} />
+      <FormActions text={item ? "Save changes" : "Add inventory item"} busy={busy} onClose={onClose} />
+    </form>
+  );
+}
+
+export function EntryForm({ workspace, action, initialItem, busy, onSave, onClose }: {
+  workspace: Workspace; action: Action; initialItem?: string; busy: boolean; onSave: (entry: EntryInput) => void; onClose: () => void;
+}) {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [selection, setSelection] = useState(initialItem ?? "");
+  const assignments = workspace.entries.filter((entry) => entry.action === "assign" && openQuantity(entry, workspace.entries) > 0);
+  const selectedAssignment = assignments.find((entry) => entry.id === selection);
+  const selectedItem = workspace.items.find((item) => item.id === selection);
+  const eligibleItems = workspace.items.filter((item) => {
+    if (action === "inward") return true;
+    if (action === "issue") return item.kind === "Consumable";
+    return item.kind === "Fixed asset";
+  });
+  const requiresEmployee = action === "assign" || action === "issue";
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    onSave({
+      action, photos,
+      itemId: action === "return" ? "" : selection,
+      assignmentId: action === "return" ? selection : "",
+      employeeId: value(data, "employee"),
+      quantity: Number(value(data, "quantity")),
+      date: value(data, "date"),
+      condition: (value(data, "condition") || "Good") as Condition,
+      reference: value(data, "reference"),
+      notes: value(data, "notes"),
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-5">
+      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <Field label={action === "return" ? "Assigned asset" : "Inventory item"}>
+          <select autoFocus required value={selection} onChange={(event) => setSelection(event.target.value)} className={fieldClass}>
+            <option value="" disabled>{action === "return" ? "Choose an open assignment" : "Choose an item"}</option>
+            {action === "return" ? assignments.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {workspace.items.find((item) => item.id === entry.itemId)?.name} — {workspace.employees.find((employee) => employee.id === entry.employeeId)?.name}
+              </option>
+            )) : eligibleItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </Field>
+        {requiresEmployee && (
+          <Field label="Employee">
+            <select name="employee" defaultValue="" className={fieldClass} required>
+              <option value="" disabled>Choose an employee</option>
+              {workspace.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="Entry date">
+          <input type="date" name="date" defaultValue={dateKey()} className={fieldClass} required />
+        </Field>
+        <Field label="Quantity">
+          <input type="number" name="quantity" defaultValue="1" min="1" max="100000" className={fieldClass} required />
+        </Field>
+        {action === "return" && (
+          <Field label="Return condition">
+            <select name="condition" className={fieldClass}>
+              {conditions.map((condition) => <option key={condition}>{condition}</option>)}
+            </select>
+          </Field>
+        )}
+        {action === "inward" && (
+          <Field label="Purchase reference">
+            <input name="reference" className={fieldClass} maxLength={70} placeholder="Optional PO or invoice number" />
+          </Field>
+        )}
+        <div className="sm:col-span-2">
+          <Field label="Notes">
+            <textarea name="notes" className={fieldClass + " resize-y"} rows={2} maxLength={500} />
+          </Field>
+        </div>
+      </fieldset>
+      {selectedAssignment && <div><Badge>Remaining: {openQuantity(selectedAssignment, workspace.entries)}</Badge></div>}
+      {selectedItem && action !== "inward" && <div><Badge>Available: {balances(selectedItem, workspace.entries).available}</Badge></div>}
+      <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
+      <FormActions text={"Post " + actions[action].name.toLowerCase()} busy={busy} onClose={onClose} />
+    </form>
+  );
+}

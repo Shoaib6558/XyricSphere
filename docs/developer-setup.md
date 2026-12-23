@@ -21,7 +21,7 @@ npm.cmd ci
 npm.cmd run dev:web
 ```
 
-Open [the local web app](http://127.0.0.1:3100). The current landing page runs without a database.
+Open [the local web app](http://127.0.0.1:3100). The prototype runs without an API or database connection. It uses sample data and keeps your changes and photos in IndexedDB in the current browser.
 
 ## Start the API with PostgreSQL
 

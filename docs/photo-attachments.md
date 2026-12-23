@@ -1,6 +1,6 @@
 # Photo attachments
 
-This is the design and acceptance checklist for the planned **Add Photo** feature. The first implementation is scheduled for the inventory phase.
+The interactive prototype supports **Add Photo** on browser-local inventory items and entry records, including after posting. This document is the design and acceptance checklist for the server-backed workflow, scheduled to start in the inventory phase.
 
 ## User workflow
 
