@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchesCategory, createCategory } from "../categories";
-import { sampleWorkspace } from "../seed";
-import { valueReportData } from "../valuation-reports";
-import { inventoryValuation, referenceCost, valueSummary } from "../valuation";
-import { importInventory } from "../workbooks";
-import type { Entry } from "../model";
+import { matchesCategory, createCategory } from "../../frontend/app/prototype/categories";
+import { sampleWorkspace } from "../../frontend/app/prototype/seed";
+import { valueReportData } from "../../frontend/app/prototype/valuation-reports";
+import { inventoryValuation, referenceCost, valueSummary } from "../../frontend/app/prototype/valuation";
+import { importInventory } from "../../frontend/app/prototype/workbooks";
+import type { Entry } from "../../frontend/app/prototype/model";
 
 const filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", kind: "", currency: "" };
 

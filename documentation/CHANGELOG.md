@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Grouped the independent source, migrations, tests and guides into the approved workspace layout.
+- Added a local Docker Compose workflow and browser checks for categories and reports. Kept report titles below the sticky toolbar when keyboard focus moves into the report.
+
 - Added the Phase 0 repository assessment, independent architecture, target folder layout, data design, delivery controls and private deployment plan.
 
 ## Existing prototype baseline

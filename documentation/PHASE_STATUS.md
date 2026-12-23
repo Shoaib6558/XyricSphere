@@ -4,8 +4,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 
 | Phase | Status | Evidence or gap |
 | --- | --- | --- |
-| P0 Requirements and architecture | IMPLEMENTED | Assessment, target layout, ERDs, dependencies, security, deployment and risk review documented. Owner approval pending. |
-| P1 UI and design system | PARTIALLY IMPLEMENTED | Prototype and navigation exist. Layout cutover and design system acceptance remain. |
+| P0 Requirements and architecture | APPROVED | Owner approved the standalone architecture, target layout and delivery phases. |
+| P1 UI and design system | IMPLEMENTED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
 | P2 Authentication and organization | PARTIALLY IMPLEMENTED | Shared Redis sessions and four fixed account roles. Organization and branch management and configurable grants remain. |
 | P3 Employee management | PARTIALLY IMPLEMENTED | Browser employee directory and clearance. Independent persistent employee master remains. |
 | P4 Inventory and asset master | PARTIALLY IMPLEMENTED | Shared category hierarchy and catalogue with optional private photos. Persistent serialized assets and full editing remain. |
@@ -41,6 +41,13 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - [x] Recorded the current and target structures and the layout migration approach.
 - [x] Recorded requirements, architecture, database relationships, module dependencies, access boundaries and private deployment.
 - [x] Recorded P0–P9 dependencies, technical risks, testing strategy and release gates.
-- [ ] Owner approves Phase 0 and authorizes P1.
+- [x] Owner approved Phase 0 and authorized P1.
+
+## Phase 1 verification
+
+- `npm.cmd test` passed 26 tests. `npm.cmd run typecheck`, `npm.cmd run build:web` and `npm.cmd run db:generate` succeeded. Drizzle reported no schema changes.
+- `npm.cmd run test:smoke` returned HTTP 200 on both web pages. All three Chromium checks passed against the Compose test origin and again against the new preview on port 3100.
+- Local Compose configuration validated and the image built. The isolated stack ran migrations and passed the anonymous denial, login, catalogue read and persisted category checks. The migration replay preserved the existing data and four migration entries.
+- Phase 1 covers the repository layout, navigation and local runtime. Protected employee and asset workflows, production HTTPS, private object storage provisioning and release recovery remain on the roadmap.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

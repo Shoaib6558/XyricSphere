@@ -1,6 +1,23 @@
 # XyricSphere private deployment plan
 
-Phase 0 defines the topology and release checks. Current local setup uses the [developer guide](../docs/developer-setup.md), [shared workspace guide](../docs/shared-workspace.md) and [operations runbook](../docs/operations.md).
+The production topology and release checks follow the local Compose setup. The [developer guide](developer-setup.md), [shared workspace guide](shared-workspace.md) and [operations runbook](operations.md) cover the individual services.
+
+## Local Compose
+
+Copy `.env.example` to an ignored `.env` and set a random URL-safe PostgreSQL password and a distinct session secret of at least 32 bytes. The PostgreSQL password becomes part of a connection URL. A hex-encoded random value requires no URL escaping. If the existing preview occupies port 3100, set `XYRIC_WEB_PORT` to an available port and set `XYRIC_WEB_ORIGIN` to the matching loopback URL. A different port uses a separate browser demo store.
+
+```powershell
+docker compose config --quiet
+docker compose build frontend
+docker compose up --no-build --detach --wait
+npm.cmd run test:smoke
+```
+
+If you changed the port, export `XYRIC_TEST_ORIGIN` in the test terminal to match. The migration service runs before the backend starts. Only the web port is published, on loopback. PostgreSQL data persists in the Compose volume. Provision the first account with the [shared workspace instructions](shared-workspace.md#local-setup), using `docker compose exec backend` to run the API workspace account command with securely supplied environment variables.
+
+Run `docker compose down` to stop the application and retain the PostgreSQL volume. Local Compose starts without private attachment storage. The production phase covers the HTTPS proxy, storage service, backups and restore drill.
+
+## Private production topology
 
 ```mermaid
 flowchart LR
@@ -23,4 +40,4 @@ flowchart LR
 - Restore into isolated services, recover database metadata and private object versions from a consistent recovery point, check migration version, reconcile ledger balances, and read representative attachments through the restored app. Record recovery time before approving a release.
 - Run migrations as a controlled pre-release step. Use a compatible application rollback or a reviewed forward fix. Use database restore only through the recovery procedure with an approved cutoff.
 
-Dockerfiles, Compose, proxy configuration, a backup schedule and a restore drill are tracked for delivery after Phase 0 approval.
+Production proxy configuration, a backup schedule and a restore drill remain P9 deliverables.

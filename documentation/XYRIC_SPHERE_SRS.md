@@ -21,7 +21,7 @@ XyricSphere manages office assets, IT equipment, stationery and consumables from
 
 ## Roles
 
-Seed Super Administrator, HR Manager, HR Officer, Inventory Manager, Procurement Officer, Finance Manager, Department Manager and Management Viewer. Define grants by action and organization or branch. Establish who can submit, approve, post, reverse, view cost, export or administer by workflow before building that workflow. Start from the [current role behavior](../docs/shared-workspace.md#role-and-workflow-boundaries).
+Seed Super Administrator, HR Manager, HR Officer, Inventory Manager, Procurement Officer, Finance Manager, Department Manager and Management Viewer. Define grants by action and organization or branch. Establish who can submit, approve, post, reverse, view cost, export or administer by workflow before building that workflow. Start from the [current role behavior](shared-workspace.md#role-and-workflow-boundaries).
 
 ## Release gates
 

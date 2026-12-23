@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "tsc -b ../../packages/db",
+    "predev": "tsc -b ../database",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "account:create": "node dist/provision-account.js"

@@ -21,11 +21,11 @@ export function ReportMenu({ current, onSelect }: ReportMenuProps) {
   })).filter((group) => group.reports.length);
   return (
     <nav aria-label="Report types" className="grid gap-4">
-      <SearchField label="Find a report" placeholder="Find a report" value={search} onChange={setSearch} fullWidth />
+      <SearchField label="Find a report" placeholder="Find a report" value={search} onChange={setSearch} autoFocus fullWidth />
       {!filteredGroups.length && <Empty>No reports match your search.</Empty>}
       {filteredGroups.map((group) => (
         <section key={group.label}>
-          <h3 className="px-2 text-[11px] font-semibold text-muted">{group.label}</h3>
+          <h3 className="border-t border-line px-2 pt-3 text-xs font-bold text-muted">{group.label}</h3>
           <ul className="mt-1 grid gap-0.5">
             {group.reports.map((report) => {
               const active = current === report;
@@ -35,7 +35,7 @@ export function ReportMenu({ current, onSelect }: ReportMenuProps) {
                     type="button"
                     onClick={() => onSelect(report)}
                     aria-current={active ? "true" : undefined}
-                    className={"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[13px] leading-snug font-medium " +
+                    className={"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left text-sm leading-snug font-medium " +
                       (active ? "bg-tint font-semibold text-brand" : "text-ink hover:bg-canvas")}
                   >
                     {reports[report]}

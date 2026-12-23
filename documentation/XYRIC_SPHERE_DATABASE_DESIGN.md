@@ -2,7 +2,7 @@
 
 ## Current schema
 
-The source of truth is [schema.ts](../packages/db/src/schema.ts) and [Drizzle migrations](../packages/db/migrations). Six tables serve the single-organization shared workspace today.
+The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Six tables serve the single-organization shared workspace today.
 
 ```mermaid
 erDiagram

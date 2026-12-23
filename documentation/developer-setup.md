@@ -21,6 +21,10 @@ npm.cmd ci
 npm.cmd run dev:web
 ```
 
+For a production-mode local preview, run `npm.cmd run build:web` and then `npm.cmd run start:web`. Both web commands use the same loopback origin for browser-local records.
+
+To run the full local stack in containers, follow [Local Compose](DEPLOYMENT_GUIDE.md#local-compose).
+
 Open [the local web app](http://127.0.0.1:3100). The prototype runs without an API or database connection. It uses sample data and keeps your changes and photos in IndexedDB in the current browser.
 
 ## Start the API with PostgreSQL
@@ -59,4 +63,4 @@ Wait for `pg_isready` to report that PostgreSQL is accepting connections, then r
 | `API_HOST` | `127.0.0.1` | Express listen address |
 | `API_PORT` | `4100` | Express listen port |
 
-The API and Drizzle CLI read these values from the process environment. The repository does not load a local `.env` file for them. Inject secrets into the process through your local shell or deployment secret manager. See [shared workspace setup](shared-workspace.md) for the Redis and session configuration. BullMQ and private object storage remain planned.
+The API and Drizzle CLI read these values from the process environment. The repository does not load a local `.env` file for them. Inject secrets into the process through your local shell or deployment secret manager. See [shared workspace setup](shared-workspace.md) for the Redis and session configuration. The API supports optional private S3-compatible storage. Background job processing is planned.

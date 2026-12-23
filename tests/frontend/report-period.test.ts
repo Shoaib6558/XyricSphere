@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balances, openQuantity, type Entry } from "../model";
-import { reportDatePresets, reportWorkspaceThrough } from "../report-period";
-import { sampleWorkspace } from "../seed";
-import { moneyLabel, referenceCost, reportAmount } from "../valuation";
+import { balances, openQuantity, type Entry } from "../../frontend/app/prototype/model";
+import { reportDatePresets, reportWorkspaceThrough } from "../../frontend/app/prototype/report-period";
+import { sampleWorkspace } from "../../frontend/app/prototype/seed";
+import { moneyLabel, referenceCost, reportAmount } from "../../frontend/app/prototype/valuation";
 
 test("stock report snapshots use the selected date for costs and stock movements", () => {
   const fixture = sampleWorkspace();

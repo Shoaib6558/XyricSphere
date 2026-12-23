@@ -18,9 +18,9 @@ Keep XyricSphere as one independent product and repository. The Next.js web appl
 
 The prototype at `/` uses IndexedDB for demonstration records and photos. The shared workspace uses PostgreSQL for categories, item creation, receipts, consumable issues, valuation, account roles, audit events and optional private attachments. Shared employee master, serialized assets, assignment and return posting, procurement, maintenance and historical reports are delivery gaps. Prototype records have no automatic route into the shared workspace. Inventory movement and audit writes for supported postings already share a database transaction.
 
-## Requested target structure
+## Repository structure
 
-The outer tree describes product ownership. This plan uses the existing standalone checkout as the source until the approved layout change. Package manifests, the lockfile and shared TypeScript configuration also belong at the product root.
+The outer tree describes product ownership. The XyricSphere project uses these subdirectories in the existing standalone checkout at `E:/XS/Xyric Sphere`. Package manifests, the lockfile and shared TypeScript configuration also belong at the product root.
 
 ```text
 XYRIC-SOLUTIONS/
@@ -38,18 +38,18 @@ XYRIC-SOLUTIONS/
     └── README.md
 ```
 
-| Target | Planned source or contents |
+| Directory | Contents |
 | --- | --- |
 | `frontend/` | `app/`, Next and PostCSS configuration, frontend TypeScript project and workspace package |
 | `backend/` | `server/api/`, versioned routes, authorization, domain services and operator entry points |
 | `database/` | `packages/db/`, Drizzle schema and all existing migrations and metadata |
-| `documentation/` | Phase 0 documents plus relevant developer and operations guides from `docs/` |
+| `documentation/` | Phase 0 documents plus relevant developer and operations guides from `docs/` in the baseline |
 | `tests/` | Existing feature and API tests, followed by integration and Playwright suites |
 | `deployment/` | Docker builds, reverse proxy templates and operator assets |
 | `scripts/` | Repeatable development, migration verification and operations tasks |
 | Root templates | `.env.example` with variable names and safe defaults, and `docker-compose.yml` for independent hosting |
 
-Place the layout migration at the start of P1, after approval. Use tracked moves and preserve the root npm commands, migration ordering, database package identity and API paths. Keep the local preview on the same origin where practicable because IndexedDB is origin-scoped. If the owner wants a physical directory rename, confirm the destination before cutover and check existing launch scripts.
+P1 moved the tracked source and kept the root npm commands, migration ordering, database package identity, and API paths. The local preview stays on port 3100 so the browser keeps access to the same IndexedDB data.
 
 ## Module dependencies
 

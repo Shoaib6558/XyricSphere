@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { liveSettings } from "../src/live-settings.js";
-import { checkPassword, createPasswordHash } from "../src/password.js";
+import { liveSettings } from "../../backend/src/live-settings.js";
+import { checkPassword, createPasswordHash } from "../../backend/src/password.js";
 
 test("live configuration fails closed with missing settings and restricts unencrypted origins to loopback", () => {
   assert.equal(liveSettings({}), undefined);

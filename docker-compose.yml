@@ -1,0 +1,85 @@
+name: xyric-sphere
+
+x-application: &application
+  image: xyric-sphere-local
+  build:
+    context: .
+    dockerfile: deployment/Dockerfile
+
+x-database-url: &database-url "postgresql://xyric:${XYRIC_POSTGRES_PASSWORD:?Set XYRIC_POSTGRES_PASSWORD in the local Compose env file}@postgres:5432/xyric_sphere"
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: xyric
+      POSTGRES_DB: xyric_sphere
+      POSTGRES_PASSWORD: ${XYRIC_POSTGRES_PASSWORD:?Set XYRIC_POSTGRES_PASSWORD in the local Compose env file}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, xyric, -d, xyric_sphere]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  redis:
+    image: redis:8.4-alpine
+    networks: [data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    <<: *application
+    command: [npm, run, db:migrate]
+    environment:
+      DATABASE_URL: *database-url
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  backend:
+    <<: *application
+    command: [node, backend/dist/server.js]
+    environment:
+      API_HOST: 0.0.0.0
+      DATABASE_URL: *database-url
+      XYRIC_REDIS_URL: redis://redis:6379
+      XYRIC_SESSION_SECRET: ${XYRIC_SESSION_SECRET:?Set XYRIC_SESSION_SECRET in the local Compose env file}
+      XYRIC_WEB_ORIGIN: ${XYRIC_WEB_ORIGIN:-http://127.0.0.1:3100}
+    networks: [default, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/api/v1/health/ready').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  frontend:
+    <<: *application
+    command: [node, ../node_modules/next/dist/bin/next, start, --hostname, 0.0.0.0, --port, "3100"]
+    working_dir: /workspace/frontend
+    environment:
+      XYRIC_API_ORIGIN: http://backend:4100
+    ports:
+      - "127.0.0.1:${XYRIC_WEB_PORT:-3100}:3100"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3100/').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  data:
+    internal: true
+
+volumes:
+  pgdata:

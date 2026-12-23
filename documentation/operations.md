@@ -14,11 +14,11 @@ npm.cmd run build:api
 npm.cmd run build:web
 ```
 
-Build outputs are `.next/` for the web app and `dist/` within the API and database workspaces. From separate terminals, start the built services:
+Build outputs are `frontend/.next/`, `backend/dist/`, and `database/dist/`. From separate terminals, start the built services:
 
 ```powershell
 # Web
-npm.cmd exec -- next start --hostname 127.0.0.1 --port 3100
+npm.cmd run start:web
 
 # API, after providing DATABASE_URL and applying migrations
 npm.cmd run start --workspace @xyric-sphere/api

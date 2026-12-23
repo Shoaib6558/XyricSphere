@@ -4,29 +4,29 @@
 
 | Location | Responsibility |
 | --- | --- |
-| `app/` | Next.js App Router and Tailwind web UI |
-| `server/api/src/app.ts` | Express application factory and versioned HTTP routes |
-| `server/api/src/server.ts` | API process startup, PostgreSQL readiness, and shutdown |
-| `server/api/test/` | API tests using the Node.js test runner |
-| `packages/db/src/` | PostgreSQL connection and Drizzle schema |
-| `packages/db/migrations/` | Versioned SQL migrations and Drizzle metadata |
+| `frontend/app/` | Next.js App Router and Tailwind web UI |
+| `backend/src/app.ts` | Express application factory and versioned HTTP routes |
+| `backend/src/server.ts` | API process startup, PostgreSQL readiness, and shutdown |
+| `tests/backend/` | API tests using the Node.js test runner |
+| `database/src/` | PostgreSQL connection and Drizzle schema |
+| `database/migrations/` | Versioned SQL migrations and Drizzle metadata |
 
-The current web shell renders independently. As business screens are implemented, the web app will call the Express API, which will validate the request, enforce permissions, apply domain rules, and use the database package for persistence. Keep PostgreSQL and storage credentials server-side.
+The Next.js app serves a browser-local prototype and a protected shared workspace. The shared workspace calls Express, which validates requests, enforces permissions and persists records through the database package. Keep PostgreSQL and storage credentials server-side.
 
 XyricSphere has its own repository and database. As infrastructure is added, use dedicated XyricSphere Redis and private object storage configuration. Reuse the technology choices from Nexora ERP while keeping data, deployments, and credentials separate.
 
-## Implemented database schema
+## Shared database schema
 
 | Table | Key fields and constraints |
 | --- | --- |
 | `inventory_categories` | UUID primary key, unique required category name, creation timestamp |
 | `inventory_items` | UUID primary key, unique required item code, required name, required category foreign key, required inventory kind, creation timestamp |
 
-`inventory_kind` has two values, `fixed_asset` and `consumable`. UUIDs and timestamps have database defaults. Item code generation, category seeding, individually serialized asset records, stock balances, and access control are planned.
+`inventory_kind` has two values, `fixed_asset` and `consumable`. UUIDs and timestamps have database defaults. The shared workspace generates item codes, seeds default categories, posts inventory movements and checks account roles. Individual serialized assets remain browser-local. See the [database design](XYRIC_SPHERE_DATABASE_DESIGN.md) for the complete current schema and the target organization model.
 
 ## Schema and migration workflow
 
-1. Update the Drizzle definitions in `packages/db/src/schema.ts`.
+1. Update the Drizzle definitions in `database/src/schema.ts`.
 2. Run `npm.cmd run db:generate` from the root and review the generated SQL and metadata.
 3. Apply the migration to an empty development database and to a representative database at the preceding schema version. Test affected API reads and writes.
 4. Commit the schema, generated SQL, and Drizzle metadata together. Use a new forward migration for changes to an already applied migration. Coordinate destructive changes, backfills, and compatibility with the deployment owner.

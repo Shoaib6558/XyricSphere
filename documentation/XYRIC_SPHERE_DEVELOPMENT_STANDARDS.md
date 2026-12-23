@@ -9,4 +9,10 @@
 - Keep secrets in process injection or a private secret manager. Use environment templates for variable names and non-secret defaults. Avoid customer data, credentials or file contents in fixture commits or logs.
 - Review a focused diff and run the tests, typecheck and relevant production builds. Record evidence and update the phase status for the affected workflow.
 
+## UI system
+
+- Use the Manrope typography, navy shell, semantic colors and focus rules in [globals.css](../frontend/app/globals.css). Reuse the [buttons, fields, dialogs and status badges](../frontend/app/prototype/ui.tsx) before adding new primitives.
+- Reuse the [search and filter controls](../frontend/app/prototype/filter-controls.tsx). A report title, date scope, actions and filters precede the table. Wrap controls on narrow screens and keep horizontal scrolling inside the table.
+- Preserve native category disclosures and the keyboard interaction of the secondary report sidebar and mobile report drawer. Focus the report search when its list opens and the report when a user selects it.
+
 See [contribution guidance](../CONTRIBUTING.md) and the [testing strategy](XYRIC_SPHERE_TESTING_STRATEGY.md).

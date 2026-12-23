@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
-import { createApp } from "../src/app.js";
+import { createApp } from "../../backend/src/app.js";
 
 for (const databaseReady of [true, false]) {
   test(`health routes with database ready = ${databaseReady}`, async (context) => {

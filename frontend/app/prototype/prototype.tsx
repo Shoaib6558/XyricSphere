@@ -249,7 +249,7 @@ export function Prototype() {
     setInventoryCategory(category);
     setError("");
     window.scrollTo({ top: 0 });
-    main.current?.focus();
+    main.current?.focus({ preventScroll: true });
   }
 
   function revealReport(report: Report, employee: string) {
@@ -258,7 +258,7 @@ export function Prototype() {
     setReportPreviewOpen(true);
     setReportMenuOpen(false);
     window.scrollTo({ top: 0 });
-    requestAnimationFrame(() => main.current?.focus());
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
   }
 
   function openReport(report: Report, employee = "") {
@@ -270,7 +270,6 @@ export function Prototype() {
     setReportPreviewOpen(false);
     setReportMenuOpen(true);
     window.scrollTo({ top: 0 });
-    if (!compactReports) requestAnimationFrame(() => main.current?.focus());
   }
 
   function closeReportMenu() {
@@ -500,7 +499,7 @@ export function Prototype() {
           </div>
         </header>}
 
-        <div className={!preview && view === "reports" && reportMenuOpen ? "lg:grid lg:grid-cols-[15.25rem_minmax(0,1fr)]" : undefined}>
+        <div className={!preview && view === "reports" && reportMenuOpen ? "lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]" : undefined}>
           {!preview && view === "reports" && reportMenuOpen && !compactReports && (
             <ReportSidebar current={selectedReport} onSelect={chooseReport} onClose={closeReportMenu} />
           )}

@@ -18,9 +18,9 @@ The web app includes sample data and browser-local workflows for catalogue items
 
 ## Architecture
 
-- `app/` owns the Next.js web application.
-- `server/api/` owns the versioned Express API. The web app will access business data through this service.
-- `packages/db/` owns Drizzle schemas, migration history, and PostgreSQL connections.
+- `frontend/app/` owns the Next.js web application.
+- `backend/` owns the versioned Express API. The web app will access business data through this service.
+- `database/` owns Drizzle schemas, migration history, and PostgreSQL connections.
 - XyricSphere will have its own database, session configuration, and private storage. Its source and data are independent of Nexora ERP.
 
 ## Data model

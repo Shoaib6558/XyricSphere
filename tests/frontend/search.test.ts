@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sampleWorkspace } from "../seed";
-import { matchesQuery, searchWorkspace } from "../search";
-import { valueReportData } from "../valuation-reports";
+import { sampleWorkspace } from "../../frontend/app/prototype/seed";
+import { matchesQuery, searchWorkspace } from "../../frontend/app/prototype/search";
+import { valueReportData } from "../../frontend/app/prototype/valuation-reports";
 
 const filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", kind: "", currency: "" };
 

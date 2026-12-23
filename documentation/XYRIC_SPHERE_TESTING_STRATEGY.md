@@ -4,6 +4,10 @@
 
 From the standalone root, run `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd run build:api` and `npm.cmd run build:web`. The Node test runner covers prototype behavior and API health, configuration and password verification. The automated suite uses representative in-memory prototype records and stubbed readiness callbacks. Phase approval uses the [phase record](PHASE_STATUS.md) for evidence.
 
+## Browser and startup checks
+
+Set `$env:PLAYWRIGHT_SKIP_BROWSER_GC = '1'` in PowerShell before running `npm.cmd exec -- playwright install chromium --only-shell` so the installation preserves cached browsers for other projects. Install Chromium once per development environment and start the built web app with `npm.cmd run start:web`. Run `npm.cmd run test:browser` to verify category navigation, browser persistence, the full-screen report, filter retention, CSV download and the mobile report drawer. Run `npm.cmd run test:smoke` to verify both workspace pages respond. Both commands accept an alternate origin through `XYRIC_TEST_ORIGIN`.
+
 ## Planned release coverage
 
 | Level | Required evidence |

@@ -160,7 +160,7 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
 
   return (
     <section className={card} aria-labelledby="report-title">
-      <div className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-6">
         <div>
           <h1 id="report-title" className="text-[1.8rem] leading-tight font-extrabold tracking-[-0.045em] sm:text-[2.25rem]">{reports[report]}</h1>
           <p className="mt-1.5 text-sm font-medium text-muted">
@@ -178,7 +178,7 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
         </div>
       </div>
       {error && <p className="px-5 pb-3 text-sm text-danger" role="alert">{error}</p>}
-      <div className="border-t border-line bg-canvas/45">
+      <div className="border-t border-line bg-canvas/70">
         <FilterToolbar
           search={<SearchField label="Search report results" placeholder="Search this report" value={search} onChange={setSearch} />}
           summary={rows.length + (rows.length === 1 ? " record" : " records")}

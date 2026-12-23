@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { archiveItem, attachPhotos, balances, dateKey, editEntryDetails, openQuantity, postEntry, postHandover, progressMaintenance, type EntryInput } from "../model";
-import { entryFields, readRecordDetails } from "../details";
-import { sampleWorkspace } from "../seed";
+import { archiveItem, attachPhotos, balances, dateKey, editEntryDetails, openQuantity, postEntry, postHandover, progressMaintenance, type EntryInput } from "../../frontend/app/prototype/model";
+import { entryFields, readRecordDetails } from "../../frontend/app/prototype/details";
+import { sampleWorkspace } from "../../frontend/app/prototype/seed";
 
 function input(action: EntryInput["action"], overrides: Partial<EntryInput> = {}): EntryInput {
   return {
