@@ -1,5 +1,6 @@
+import { addStartingSubcategories } from "./categories";
 import type { Workspace } from "./model";
-import { sampleWorkspace } from "./seed";
+import { addMissingSamplePrices, sampleWorkspace } from "./seed";
 
 const STORE = "workspace";
 const KEY = "current";
@@ -24,7 +25,9 @@ export async function updateWorkspace(update: (current: Workspace) => Workspace)
 
     request.onsuccess = () => {
       try {
-        workspace = update(request.result ?? sampleWorkspace());
+        const current: Workspace = request.result ?? sampleWorkspace();
+        const categories = addStartingSubcategories(current.categories);
+        workspace = update(addMissingSamplePrices(categories === current.categories ? current : { ...current, categories }));
         store.put(workspace, KEY);
       } catch (error) {
         failure = error;

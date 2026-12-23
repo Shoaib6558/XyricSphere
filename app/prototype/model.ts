@@ -14,7 +14,7 @@ export type MaintenanceStage = "Reported" | "Under inspection" | "Under repair" 
 export type Kind = "Fixed asset" | "Consumable";
 export type Condition = "Good" | "Damaged" | "Under repair" | "Missing" | "Lost";
 export type Photo = { id: string; file: File };
-export type Category = { id: string; name: string };
+export type Category = { id: string; name: string; parentId?: string | null };
 export type Employee = { id: string; name: string; department: string; role: string; details?: RecordDetails };
 export type Item = {
   id: string;

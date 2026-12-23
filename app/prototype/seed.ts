@@ -1,13 +1,15 @@
+import { addStartingSubcategories, categoryPath } from "./categories";
 import { dateKey, type Condition, type Employee, type Entry, type Item, type Workspace } from "./model";
 
 export function sampleWorkspace(): Workspace {
-  const categories = [
+  const roots = [
     { id: "CAT-001", name: "IT Equipment" },
     { id: "CAT-002", name: "Office Equipment" },
     { id: "CAT-003", name: "Stationery" },
     { id: "CAT-004", name: "Employee Accessories" },
     { id: "CAT-005", name: "Other Items" },
   ];
+  const categories = addStartingSubcategories(roots);
   const people = [
     ["Aisha Khan", "Human Resources", "HR Manager"],
     ["Omar Malik", "Technology", "IT Specialist"],
@@ -34,12 +36,16 @@ export function sampleWorkspace(): Workspace {
     ["Insulated Water Bottle", 4, "Consumable", 19, 8, "Main Store"],
     ["HDMI Cable", 5, "Fixed asset", 5, 6, "IT Store"],
   ];
+  const unitPrices = [185000, 242000, 35500, 4200, 28500, 74000, 1350, 110, 350, 2900, 1750, 950];
+  const subcategories = ["Computers & laptops", "Computers & laptops", "Monitors", "Peripherals", "Furniture", "Printers & scanners",
+    "Paper", "Writing supplies", "Notebooks & filing", "Welcome kits", "Drinkware", "Cables & adapters"];
   const items: Item[] = catalogue.map(([name, category, kind, opening, minimum, location, serial], index) => ({
     id: "ITM-" + String(index + 1).padStart(3, "0"),
-    categoryId: categories[category - 1].id,
+    categoryId: categories.find((record) => record.parentId === roots[category - 1].id && record.name === subcategories[index])?.id ?? roots[category - 1].id,
     name, kind, opening, minimum, location,
     serial: serial ?? "",
     photos: [],
+    details: { fields: { purchasePrice: String(unitPrices[index]) + ".00", currency: "PKR" }, custom: [] },
   }));
 
   const today = new Date();
@@ -85,4 +91,24 @@ export function sampleWorkspace(): Workspace {
       entry("ASN-005", "assign", 2, 1, daysAgo(0), 4),
     ],
   };
+}
+
+
+
+export function addMissingSamplePrices(workspace: Workspace): Workspace {
+  if (workspace.items.every((item) => item.details)) return workspace;
+  const fixture = sampleWorkspace();
+  const items = workspace.items.map((item) => {
+    if (item.details || item.photos.length) return item;
+    const sample = fixture.items.find((record) => record.id === item.id);
+    if (!sample || sample.name !== item.name || sample.opening !== item.opening || sample.kind !== item.kind
+      || sample.location !== item.location || sample.serial !== item.serial || sample.minimum !== item.minimum) return item;
+
+    const original = categoryPath(workspace.categories, item.categoryId);
+    const seeded = categoryPath(fixture.categories, sample.categoryId);
+    if (original.sub || original.main?.name !== seeded.main?.name) return item;
+    const subcategory = workspace.categories.find((record) => record.parentId === original.main?.id && record.name === seeded.sub?.name);
+    return { ...item, categoryId: subcategory?.id ?? item.categoryId, details: sample.details };
+  });
+  return { ...workspace, items };
 }

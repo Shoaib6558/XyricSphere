@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { categoryPath } from "./categories";
+import { CategoryFields } from "./category-fields";
 import { entryFields, itemFields } from "./details";
 import { DetailsFields } from "./record-details";
 import {
@@ -25,6 +27,9 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
 }) {
   const [kind, setKind] = useState<Kind>(item?.kind ?? "Fixed asset");
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const selection = categoryPath(workspace.categories, item?.categoryId ?? "");
+  const [main, setMain] = useState(selection.main?.id ?? "");
+  const [sub, setSub] = useState(selection.sub?.id ?? "");
   const locked = item && workspace.entries.some((entry) => entry.itemId === item.id);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -32,7 +37,7 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
     const data = new FormData(event.currentTarget);
     onSave({
       name: value(data, "name"),
-      categoryId: value(data, "category"),
+      categoryId: sub || main,
       kind,
       serial: locked ? item.serial : value(data, "serial"),
       opening: item?.opening ?? Number(value(data, "opening")),
@@ -51,12 +56,8 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
         <Field label="Item code">
           <input readOnly value={item?.id ?? nextCode("ITM", workspace.items)} className={fieldClass + " bg-canvas font-mono text-muted"} />
         </Field>
-        <Field label="Category">
-          <select name="category" defaultValue={item?.categoryId ?? ""} className={fieldClass} required>
-            <option value="" disabled>Choose a category</option>
-            {workspace.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </select>
-        </Field>
+        <CategoryFields categories={workspace.categories} main={main} sub={sub} required
+          onMain={(id) => { setMain(id); setSub(""); }} onSub={setSub} />
         <Field label="Tracking type">
           <select value={kind} onChange={(event) => setKind(event.target.value as Kind)} disabled={Boolean(locked)} className={fieldClass}>
             <option>Fixed asset</option><option>Consumable</option>
@@ -79,7 +80,19 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
           <input type="number" name="minimum" defaultValue={item?.minimum ?? 0} min="0" max="100000" className={fieldClass} required />
         </Field>
       </fieldset>
-      <DetailsFields fields={itemFields} details={item?.details} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
+      <div className="rounded-xl border border-line bg-canvas p-4">
+        <h3 className="text-sm font-bold">Stock valuation</h3>
+        <p className="mt-1 text-xs text-muted">Enter the purchase price per unit and its currency to include this item in valuation.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Purchase price per unit">
+            <input type="number" min="0" max="99999999.99" step="0.01" name="detail-purchasePrice" defaultValue={item?.details?.fields.purchasePrice} className={fieldClass} />
+          </Field>
+          <Field label="Currency code">
+            <input name="detail-currency" maxLength={3} placeholder="e.g. PKR" defaultValue={item?.details?.fields.currency} className={fieldClass} />
+          </Field>
+        </div>
+      </div>
+      <DetailsFields fields={itemFields.filter((field) => field.key !== "purchasePrice" && field.key !== "currency")} details={item?.details} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
       <PhotoPicker photos={photos} onChange={setPhotos} existing={item?.photos.length} busy={busy} />
       <FormActions text={item ? "Save changes" : "Add inventory item"} busy={busy} onClose={onClose} />
     </form>
@@ -208,6 +221,12 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
             <input name="reference" className={fieldClass} maxLength={70} placeholder="Optional PO or invoice number" />
           </Field>
         )}
+        {action === "inward" && <>
+          <Field label="Unit cost">
+            <input type="number" min="0" max="99999999.99" step="0.01" name="detail-unitCost" className={fieldClass} />
+          </Field>
+          <Field label="Currency code"><input name="detail-currency" maxLength={3} placeholder="e.g. PKR" className={fieldClass} /></Field>
+        </>}
         {action === "inward" && (
           <Field label="Invoice PDF"><input name="invoiceFile" type="file" accept="application/pdf,.pdf" className={fieldClass} /></Field>
         )}
@@ -219,7 +238,7 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
       </fieldset>
       {selectedAssignment && <div><Badge>Remaining: {openQuantity(selectedAssignment, workspace.entries)}</Badge></div>}
       {selectedItem && action !== "inward" && <div><Badge>Available: {action === "maintenance" ? maintenanceAvailable(selectedItem, maintenanceSource, workspace.entries) : balances(selectedItem, workspace.entries).available}</Badge></div>}
-      <DetailsFields fields={entryFields[action]} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
+      <DetailsFields fields={action === "inward" ? entryFields.inward.filter((field) => field.key !== "unitCost" && field.key !== "currency") : entryFields[action]} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
       <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
       <FormActions text={"Post " + actions[action].name.toLowerCase()} busy={busy} onClose={onClose} />
     </form>

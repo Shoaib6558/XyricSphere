@@ -3,18 +3,22 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
+import { categoryPath, mainCategories } from "../prototype/categories";
+import { CategoryFields } from "../prototype/category-fields";
+import { moneyLabel } from "../prototype/valuation";
+import { SharedValuation, type SharedValue } from "./valuation";
 import { dateKey } from "../prototype/model";
 import { Badge, card, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
 
 const roles = { super_admin: "Super administrator", hr_manager: "HR manager", inventory_manager: "Inventory manager", viewer: "Viewer" };
 type Role = keyof typeof roles;
 type Account = { id: string; email: string; displayName: string; role: Role };
-type Category = { id: string; name: string };
-type Item = { id: string; code: string; name: string; category: string; kind: "fixed_asset" | "consumable"; available: number };
+type Category = { id: string; name: string; parentId?: string | null };
+type Item = { id: string; code: string; name: string; category: string; categoryId: string; kind: "fixed_asset" | "consumable"; available: number; unitCostMinor?: number | null; currency?: string | null };
 type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
 type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
-type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean };
+type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[] };
 
 class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -35,12 +39,25 @@ function formValues(event: FormEvent<HTMLFormElement>) {
   return Object.fromEntries(new FormData(event.currentTarget).entries());
 }
 
+function unitCost(price: FormDataEntryValue | undefined, currency: FormDataEntryValue | undefined) {
+  const amount = String(price ?? "").trim();
+  const code = String(currency ?? "").trim().toUpperCase();
+  if (!amount && !code) return {};
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(amount) || !/^[A-Z]{3}$/.test(code)) {
+    throw new Error("Enter a unit cost and three-letter currency code together.");
+  }
+  return { unitCostMinor: Math.round(Number(amount) * 100), currency: code };
+}
+
 export function SharedWorkspace() {
   const [account, setAccount] = useState<Account>();
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [main, setMain] = useState("");
+  const [sub, setSub] = useState("");
+  const [catalogueFilter, setCatalogueFilter] = useState({ main: "", sub: "" });
   const [attachmentView, setAttachmentView] = useState<{ record: AttachmentRecord; pending?: PendingAttachment }>();
   const pending = useRef<{ input: string; id: string } | undefined>(undefined);
   const occupied = useRef(false);
@@ -50,16 +67,20 @@ export function SharedWorkspace() {
     setError(error instanceof Error ? error.message : "The shared service is unavailable.");
   }
 
-  async function readData(user: Account, page = 1) {
-    const [items, categories, movements, accounts, audit, capabilities] = await Promise.all([
-      request<ItemPage>("/items?page=" + page),
+  async function readData(user: Account, page = 1, filters = catalogueFilter) {
+    const query = new URLSearchParams({ page: String(page) });
+    if (filters.main) query.set("main", filters.main);
+    if (filters.sub) query.set("sub", filters.sub);
+    const [items, categories, movements, accounts, audit, capabilities, valuation] = await Promise.all([
+      request<ItemPage>("/items?" + query.toString()),
       request<Category[]>("/categories"),
       request<Movement[]>("/movements"),
       user.role === "super_admin" ? request<Account[]>("/accounts") : Promise.resolve([]),
       user.role === "super_admin" ? request<AuditEvent[]>("/audit") : Promise.resolve([]),
       request<{ attachments: boolean }>("/capabilities"),
+      request<SharedValue[]>("/valuation"),
     ]);
-    return { items, categories, movements, accounts, audit, attachments: capabilities.attachments };
+    return { items, categories, movements, accounts, audit, attachments: capabilities.attachments, valuation };
   }
 
   useEffect(() => {
@@ -107,12 +128,32 @@ export function SharedWorkspace() {
     catch { setAttachmentView({ record, pending }); }
   }
 
-  function createItem(event: FormEvent<HTMLFormElement>) {
+  function createCategory(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const { attachment, ...body } = formValues(event);
+    const body = formValues(event);
     if (!account) return;
     void run(async () => {
-      const created = await request<{ id: string; name: string }>("/items", "POST", body);
+      await request("/categories", "POST", { name: body.name, parentId: body.parentId || undefined });
+      form.reset();
+      setNotice("Category created.");
+      setData(await readData(account, data?.items.page));
+    });
+  }
+
+  function filterCatalogue(value: { main: string; sub: string }) {
+    if (!account) return;
+    void run(async () => {
+      setData(await readData(account, 1, value));
+      setCatalogueFilter(value);
+    });
+  }
+
+  function createItem(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const { attachment, price, currency, ...body } = formValues(event);
+    if (!account) return;
+    void run(async () => {
+      const created = await request<{ id: string; name: string }>("/items", "POST", { ...body, categoryId: sub || main, ...unitCost(price, currency) });
       await attachOnSave({ type: "item", id: created.id, title: created.name }, attachment);
       form.reset();
       setNotice("Inventory item created.");
@@ -122,9 +163,12 @@ export function SharedWorkspace() {
 
   function postStock(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const { attachment, ...values } = formValues(event);
+    const { attachment, price, currency, ...values } = formValues(event);
     if (!account) return;
-    const body = { ...values, quantity: Number(values.quantity) };
+    let cost: ReturnType<typeof unitCost> = {};
+    try { cost = unitCost(price, currency); }
+    catch (error) { failure(error); return; }
+    const body = { ...values, ...cost, quantity: Number(values.quantity) };
     const input = JSON.stringify(body);
     if (pending.current?.input !== input) pending.current = { input, id: crypto.randomUUID() };
     const idempotencyKey = pending.current.id;
@@ -182,25 +226,28 @@ export function SharedWorkspace() {
         ) : data && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{account.displayName}</strong><Badge>{roles[account.role]}</Badge></div>
+            <SharedValuation categories={data.categories} rows={data.valuation} />
             {manages && (
               <div className="grid gap-4 md:grid-cols-2">
-                <form onSubmit={createItem} className={card + " grid content-start gap-3 p-5"}>
-                  <h2 className="text-lg font-bold">Add catalogue item</h2>
+                <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className={card + " grid content-start gap-3 p-5"}>
+                  <h2 id="create-catalogue-item" className="text-lg font-bold">Add catalogue item</h2>
                   <Field label="Item name"><input className={fieldClass} name="name" maxLength={100} required /></Field>
-                  <Field label="Category">
-                    <select className={fieldClass} name="categoryId" defaultValue="" required>
-                      <option disabled value="">Select a category</option>
-                      {data.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-                    </select>
-                  </Field>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <CategoryFields categories={data.categories} main={main} sub={sub} required
+                      onMain={(id) => { setMain(id); setSub(""); }} onSub={setSub} />
+                  </div>
                   <Field label="Tracking type">
                     <select className={fieldClass} name="kind"><option value="fixed_asset">Fixed asset</option><option value="consumable">Consumable</option></select>
                   </Field>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Purchase price per unit"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
+                    <Field label="Currency code"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
+                  </div>
                   {data.attachments && <Field label="Item photo"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp" /></Field>}
                   <button className={primary} disabled={busy}>Add item</button>
                 </form>
-                <form onSubmit={postStock} className={card + " grid content-start gap-3 p-5"}>
-                  <h2 className="text-lg font-bold">Post stock movement</h2>
+                <form onSubmit={postStock} aria-labelledby="post-shared-stock" className={card + " grid content-start gap-3 p-5"}>
+                  <h2 id="post-shared-stock" className="text-lg font-bold">Post stock movement</h2>
                   <Field label="Inventory item">
                     <select className={fieldClass} name="itemId" defaultValue="" required>
                       <option disabled value="">Select an item from this page</option>
@@ -213,11 +260,26 @@ export function SharedWorkspace() {
                     <Field label="Posting date"><input className={fieldClass} name="postingDate" type="date" defaultValue={dateKey()} required /></Field>
                     <Field label="Reference"><input className={fieldClass} name="reference" maxLength={100} required /></Field>
                   </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Receipt unit cost"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
+                    <Field label="Receipt currency"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
+                  </div>
                   {data.attachments && <Field label="Stock photo or PDF"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
                   <button className={primary} disabled={busy || !data.items.rows.length}>Post movement</button>
                 </form>
               </div>
             )}
+            {manages && <details className={card + " p-4"}>
+              <summary className="cursor-pointer font-semibold">Add main category or subcategory</summary>
+              <form onSubmit={createCategory} aria-label="Add category" className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                <Field label="Category name"><input name="name" className={fieldClass} maxLength={90} required /></Field>
+                <Field label="Parent category"><select name="parentId" className={fieldClass}>
+                  <option value="">No parent (main category)</option>
+                  {mainCategories(data.categories).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select></Field>
+                <button className={primary} disabled={busy}>Save category</button>
+              </form>
+            </details>}
             <section className={card + " overflow-hidden"} aria-labelledby="live-catalogue">
               <div className="flex flex-wrap items-center justify-between gap-2 p-5">
                 <h2 className="text-lg font-bold" id="live-catalogue">Catalogue</h2>
@@ -227,10 +289,18 @@ export function SharedWorkspace() {
                   <button className={secondary} disabled={busy || !data.items.hasMore} onClick={() => void run(async () => setData(await readData(account, data.items.page + 1)))}>Next</button>
                 </div>
               </div>
-              <Table name="Shared catalogue" headers={["Code", "Item", "Category", "Tracking", "Available", ...(data.attachments ? ["Files"] : [])]}
-                rows={data.items.rows.map((item) => [item.code, item.name, item.category, item.kind === "consumable" ? "Consumable" : "Fixed asset", item.available,
+              <div className="grid gap-2 px-5 pb-3 sm:grid-cols-2">
+                <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
+                  onMain={(id) => filterCatalogue({ main: id, sub: "" })} onSub={(id) => filterCatalogue({ ...catalogueFilter, sub: id })} />
+              </div>
+              <Table name="Shared catalogue" headers={["Code", "Item", "Main category", "Subcategory", "Tracking", "Available", "Stock value", ...(data.attachments ? ["Files"] : [])]}
+                rows={data.items.rows.map((item) => {
+                  const { main, sub } = categoryPath(data.categories, item.categoryId);
+                  return [item.code, item.name, main?.name ?? item.category, sub?.name ?? "None", item.kind === "consumable" ? "Consumable" : "Fixed asset", item.available,
+                    item.unitCostMinor != null && item.currency ? moneyLabel(BigInt(item.unitCostMinor) * BigInt(item.available), item.currency) : "Unpriced",
                   ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + item.name}
-                    onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button>] : [])])} />
+                    onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button>] : [])];
+                })} />
             </section>
             <section className={card + " overflow-hidden"}>
               <h2 className="p-5 text-lg font-bold">Recent stock movements</h2>

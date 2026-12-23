@@ -1,0 +1,24 @@
+# Categories and inventory valuation
+
+## Organize inventory
+
+- Open **Categories** and choose **Add main category** for a new group. Use **Add subcategory** on a group to add its second level.
+- When you create or edit an item, choose its main category and, if applicable, a subcategory. A main-category filter includes all its subcategories and items stored directly under it.
+- The Excel inventory template accepts **Subcategory**, **Purchase price per unit**, and **Currency** after the original columns. Existing templates still import. Use the main category name in the **Category** column and create unfamiliar categories before importing.
+
+## Review value
+
+The dashboard shows estimated current inventory value, fixed asset value, and consumable value. Use **Value by main category** and its category selector to see a subcategory breakdown. Value is current quantity held multiplied by the most recent posted receipt with both a unit cost and currency. A catalogue purchase price and currency supply the fallback.
+
+Each currency has a separate total. Units without a usable price and currency are counted as unpriced. A recorded unit cost of zero counts as priced. The prototype includes assigned, damaged, and repair stock still held, and includes stock on archived catalogue records if those balances remain. Lost, missing, and issued consumables have already left the held quantity. These figures are estimates based on recorded costs.
+
+## Run reports
+
+- **Inventory value and quantity** gives quantities, cost source, and value by item.
+- **Value by main category** and **Value by subcategory** group quantity and value by category and currency.
+- **Quantity by category and subcategory** breaks units down by stock status.
+- **Employee inventory value** lists outstanding allocations and estimated value. Open an employee and choose **View employee value report** to run it for that employee.
+
+Use relevant category, subcategory, employee, department, tracking type, and currency filters. The CSV, Excel, and printable PDF actions use the same rows shown in the report.
+
+The [shared workspace](shared-workspace.md) also supports main categories and subcategories, catalogue prices, receipt costs, and CSV export of quantity and value by category and currency. Employee allocations currently use the browser prototype.

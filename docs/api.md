@@ -30,16 +30,18 @@ These routes are enabled when database, Redis, session secret, and web origin ar
 | `POST /api/v1/live/session` | Public | Sign in with email and password |
 | `GET /api/v1/live/session` | Signed in | Read the current account |
 | `DELETE /api/v1/live/session` | Session cookie | End the session |
-| `GET /api/v1/live/categories` | Signed in | List catalogue categories |
-| `GET /api/v1/live/items?page=1` | Signed in | Browse up to 50 items per page with available balance |
-| `POST /api/v1/live/items` | Inventory manager or administrator | Create an item from `name`, `categoryId`, and `kind` |
+| `GET /api/v1/live/categories` | Signed in | List catalogue categories and parent IDs |
+| `POST /api/v1/live/categories` | Inventory manager or administrator | Create a main category from `name`, or include `parentId` to create a subcategory |
+| `GET /api/v1/live/valuation` | Signed in | Return held quantities and value in minor units by category, tracking type, and currency |
+| `GET /api/v1/live/items?page=1` | Signed in | Browse up to 50 items per page with quantity and reference cost. Optional `main` and `sub` query parameters take category IDs. |
+| `POST /api/v1/live/items` | Inventory manager or administrator | Create an item from `name`, `categoryId`, and `kind`. Optionally include `unitCostMinor` and `currency` together. |
 | `GET /api/v1/live/movements` | Signed in | List the latest 50 posted stock movements |
 | `POST /api/v1/live/movements` | Inventory manager or administrator | Post a receipt or consumable issue from `itemId`, `kind`, `quantity`, `postingDate`, `reference`, and a UUID `idempotencyKey` |
 | `GET /api/v1/live/accounts` | Administrator | List user accounts and roles |
 | `PATCH /api/v1/live/accounts/:id/role` | Administrator | Update another account using `role` |
 | `GET /api/v1/live/audit` | Administrator | Read the latest 100 audit events |
 
-Stock movement kinds are `receipt` and `consumable_issue`. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
+Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include `unitCostMinor` and `currency` together. The latest priced receipt sets the reference cost, with the catalogue unit cost as fallback. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
 
 ### Private record attachments
 

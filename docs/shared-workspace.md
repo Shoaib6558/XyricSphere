@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, inventory catalogue creation, stock receipts, consumable issues, role administration, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, role administration, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -19,7 +19,7 @@ $env:XYRIC_SESSION_SECRET = [System.Net.NetworkCredential]::new('', $xyricSessio
 
 Use a randomly generated secret of at least 32 bytes from your secret manager. Session configuration and database credentials belong in the API terminal.
 
-3. Apply migrations, build the API, and use an operator shell to create your first administrator. The migration also installs the default categories.
+3. Apply migrations, build the API, and use an operator shell to create your first administrator. The migrations install the default main categories and subcategories.
 
 ```powershell
 npm.cmd run db:migrate
@@ -69,7 +69,8 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 ## Role and workflow boundaries
 
 - Super administrators manage account roles and read server audit history. Provision new accounts from the operator CLI.
-- Inventory managers and super administrators can create catalogue items, post receipts, and post consumable issues.
+- Inventory managers and super administrators can create categories and catalogue items, post receipts, and post consumable issues.
+- The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
 - HR managers and viewers can read the shared catalogue and recent stock movements.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
 - Shared employee records, asset assignments and returns, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.

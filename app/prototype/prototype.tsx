@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { categoryPath, createCategory, mainCategories } from "./categories";
+import { moneyLabel, quantityValue, referenceCost } from "./valuation";
 import { Dashboard } from "./dashboard";
 import { employeeFields, entryFields, itemFields, readRecordDetails } from "./details";
 import { EntryDetailsForm, EntryForm, ItemForm } from "./forms";
@@ -45,7 +47,8 @@ const navigation = [
 type NavItem = typeof navigation[number]["items"][number];
 type View = NavItem["view"] | "activity";
 type Overlay =
-  | { type: "new" | "navigation" | "newCategory" | "newEmployee" | "importInventory" }
+  | { type: "new" | "navigation" | "newEmployee" | "importInventory" }
+  | { type: "newCategory"; parentId?: string }
   | { type: "supplier"; id?: string }
   | { type: "itemForm"; id?: string }
   | { type: "entryForm"; action: Action; item?: string }
@@ -145,7 +148,9 @@ export function Prototype() {
   const [overlay, setOverlay] = useState<Overlay>();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
-  const [reportStart, setReportStart] = useState<"balances" | "register">("balances");
+  const [inventoryCategory, setInventoryCategory] = useState("");
+  const [reportStart, setReportStart] = useState<"balances" | "register" | "valuation" | "employeeValue">("balances");
+  const [reportEmployee, setReportEmployee] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -168,11 +173,13 @@ export function Prototype() {
     return () => clearTimeout(timeout);
   }, [notice]);
 
-  function navigate(next: View, inventoryFilter = "all") {
+  function navigate(next: View, inventoryFilter = "all", category = "") {
     setView(next);
     setReportStart("balances");
+    setReportEmployee("");
     setSearch("");
     setFilter(inventoryFilter);
+    setInventoryCategory(category);
     setOverlay(undefined);
     setError("");
     window.scrollTo({ top: 0 });
@@ -285,9 +292,7 @@ export function Prototype() {
         }
         return { ...data, employees: [...data.employees, record] };
       }
-      if (data.categories.some((category) => category.name.toLowerCase() === name.toLowerCase())) throw new Error("This category already exists.");
-      const id = nextCode("CAT", data.categories);
-      return { ...data, categories: [...data.categories, { id, name }] };
+      return createCategory(data, name, String(values.get("parentId") ?? "") || undefined);
     }, employeeId ? "Employee details updated." : employee ? "Employee added." : "Category added.", () => {
       setOverlay(employeeId ? { type: "employee", id: employeeId } : undefined);
     });
@@ -309,7 +314,7 @@ export function Prototype() {
   const [title, summary] = pageCopy[view];
   const navLabel = navigation.flatMap<NavItem>((group) => group.items).find((item) => item.view === view)?.label ?? "Activity";
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
-    view === "categories" ? "Add category" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
+    view === "categories" ? "Add main category" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
   const selectedSupplier = overlay?.type === "supplier" ? workspace?.suppliers?.find((record) => record.id === overlay.id) : undefined;
   const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
   const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
@@ -320,6 +325,8 @@ export function Prototype() {
   const linkedItem = selectedEntry && workspace?.items.find((item) => item.id === selectedEntry.itemId);
   const linkedEmployee = selectedEntry && workspace?.employees.find((employee) => employee.id === selectedEntry.employeeId);
   const itemBalance = selectedItem && workspace ? balances(selectedItem, workspace.entries) : undefined;
+  const itemCategory = categoryPath(workspace?.categories ?? [], selectedItem?.categoryId ?? "");
+  const itemCost = selectedItem && workspace ? referenceCost(selectedItem, workspace.entries) : undefined;
   const latestReturn = selectedEntry?.action === "assign" && workspace
     ? mostRecent(workspace.entries.filter((entry) => entry.assignmentId === selectedEntry.id))[0] : undefined;
   const receiptCost = selectedEntry?.action === "inward" && totalCost(
@@ -384,19 +391,20 @@ export function Prototype() {
           {!overlay && displayError}
           {!workspace && !error && <div className={card}><Empty>Loading workspace…</Empty></div>}
           {workspace && view === "dashboard" && (
-            <Dashboard workspace={workspace} viewInventory={(low) => navigate("inventory", low ? "low" : "all")} viewActivity={() => navigate("activity")} openEntry={openEntry} />
+            <Dashboard workspace={workspace} viewInventory={(low, category) => navigate("inventory", low ? "low" : "all", category)}
+              viewValuation={() => { navigate("reports"); setReportStart("valuation"); }} viewActivity={() => navigate("activity")} openEntry={openEntry} />
           )}
           {workspace && view === "inventory" && (
-            <InventoryList workspace={workspace} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
+            <InventoryList key={inventoryCategory} workspace={workspace} categoryFocus={inventoryCategory} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
           )}
           {workspace && (view === "activity" || isAction(view)) && (
             <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
           )}
           {workspace && (view === "employees" || view === "categories") && (
-            <Directory workspace={workspace} view={view} openEmployee={(id) => show({ type: "employee", id })} openCategory={(name) => navigate("inventory", name)} />
+            <Directory workspace={workspace} view={view} openEmployee={(id) => show({ type: "employee", id })} openCategory={(id) => navigate("inventory", "all", id)} addSubcategory={(parentId) => show({ type: "newCategory", parentId })} />
           )}
           {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
-          {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} />}
+          {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} initialEmployee={reportEmployee} />}
           <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>
         </main>
       </div>
@@ -468,7 +476,9 @@ export function Prototype() {
               <Detail label="Assigned" value={itemBalance.assigned} /><Detail label="Damaged" value={itemBalance.damaged} />
               <Detail label="In maintenance" value={itemBalance.repair} /><Detail label="Serial number" value={selectedItem.serial || "—"} />
               <Detail label="Total stock" value={itemBalance.total} /><Detail label="Minimum stock" value={selectedItem.minimum} />
-              <Detail label="Category" value={workspace.categories.find((category) => category.id === selectedItem.categoryId)?.name ?? "—"} />
+              <Detail label="Main category" value={itemCategory.main?.name ?? "Uncategorized"} />
+              <Detail label="Subcategory" value={itemCategory.sub?.name ?? "None"} />
+              <Detail label="Current stock value" value={itemCost ? moneyLabel(quantityValue(itemCost, itemBalance.total), itemCost.currency) : "Unpriced"} />
             </dl>
             <div className="flex flex-wrap gap-2">
               <button className={secondary} onClick={() => show({ type: "itemForm", id: selectedItem.id })}>Edit item</button>
@@ -537,10 +547,17 @@ export function Prototype() {
       )}
 
       {workspace && (overlay?.type === "newEmployee" || overlay?.type === "newCategory" || overlay?.type === "editEmployee") && (
-        <Dialog key={overlay.type} title={overlay.type === "editEmployee" ? "Edit employee details" : overlay.type === "newEmployee" ? "Add employee" : "Add category"} onClose={() => show()}>
+        <Dialog key={overlay.type} title={overlay.type === "editEmployee" ? "Edit employee details" : overlay.type === "newEmployee" ? "Add employee" : overlay.type === "newCategory" && overlay.parentId ? "Add subcategory" : "Add main category"} onClose={() => show()}>
           {displayError}
           <form className="grid gap-4" onSubmit={(event) => addDirectoryRecord(event, overlay.type !== "newCategory", selectedEmployee?.id)}>
             <Field label="Name"><input autoFocus name="name" defaultValue={selectedEmployee?.name} className={fieldClass} required maxLength={90} /></Field>
+            {overlay.type === "newCategory" && overlay.parentId && (
+              <Field label="Main category">
+                <select name="parentId" className={fieldClass} defaultValue={overlay.parentId} required>
+                  {mainCategories(workspace.categories).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </Field>
+            )}
             {overlay.type !== "newCategory" && (
               <>
                 <Field label="Department"><input name="department" defaultValue={selectedEmployee?.department} className={fieldClass} required maxLength={70} /></Field>
@@ -560,7 +577,12 @@ export function Prototype() {
             <DetailsReadout fields={employeeFields} details={selectedEmployee.details} />
             <div><button className={secondary} onClick={() => show({ type: "editEmployee", id: selectedEmployee.id })}>Edit employee details</button></div>
           </div>
-          <div className="mb-4"><EmployeePrint workspace={workspace} employee={selectedEmployee} /></div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <EmployeePrint workspace={workspace} employee={selectedEmployee} />
+            <button className={secondary} onClick={() => { navigate("reports"); setReportStart("employeeValue"); setReportEmployee(selectedEmployee.id); }}>
+              View employee value report
+            </button>
+          </div>
           <h3 className="text-sm font-bold">Assigned equipment</h3>
           <div className="mt-2 divide-y divide-line">
             {workspace.entries.filter((entry) => entry.action === "assign" && entry.employeeId === selectedEmployee.id && openQuantity(entry, workspace.entries) > 0).map((entry) => (

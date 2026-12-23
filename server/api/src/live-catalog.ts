@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { connectDatabase, schema } from "@xyric-sphere/db";
 import { z } from "zod";
 
@@ -17,11 +17,23 @@ const movement = schema.stockMovements;
 const audit = schema.auditEvents;
 const signedQuantity = sql`case when ${movement.kind} = 'receipt' then ${movement.quantity} else -${movement.quantity} end`;
 
+const unitCostFields = {
+  unitCostMinor: z.number().int().min(0).max(9999999999).optional(),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+};
+const pairedCost = (input: { unitCostMinor?: number; currency?: string }) => (input.unitCostMinor === undefined) === (input.currency === undefined);
+
+export const newCategory = z.object({
+  name: z.string().trim().min(1).max(90),
+  parentId: z.uuid().optional(),
+}).strict();
+
 export const newItem = z.object({
   name: z.string().trim().min(1).max(100),
   categoryId: z.uuid(),
   kind: z.enum(schema.inventoryKind.enumValues),
-}).strict();
+  ...unitCostFields,
+}).strict().refine(pairedCost);
 
 export const newMovement = z.object({
   itemId: z.uuid(),
@@ -30,7 +42,8 @@ export const newMovement = z.object({
   quantity: z.number().int().min(1).max(100000),
   postingDate: z.iso.date(),
   reference: z.string().trim().min(1).max(100),
-}).strict();
+  ...unitCostFields,
+}).strict().refine(pairedCost).refine((input) => input.kind === "receipt" || input.unitCostMinor === undefined);
 
 export class Conflict extends Error {}
 
@@ -43,15 +56,55 @@ export async function assertStockWriter(tx: Parameters<Parameters<Database["tran
 }
 
 export function liveCatalog(db: Database) {
+  const costedReceipt = sql`from ${movement} as priced where priced."itemId" = ${item.id}
+    and priced.kind = 'receipt' and priced."unitCostMinor" is not null
+    order by priced."postingDate" desc, priced."createdAt" desc, priced.id desc limit 1`;
+  const available = sql<number>`coalesce(sum(${signedQuantity}), 0)`;
+  const unitCost = sql<number>`coalesce((select priced."unitCostMinor" ${costedReceipt}), ${item.unitCostMinor})`;
+  const currency = sql<string>`coalesce((select priced.currency ${costedReceipt}), ${item.currency})`;
+
   return {
-    categories: () => db.select({ id: category.id, name: category.name }).from(category).orderBy(asc(category.name)).limit(100),
-    async list(page: number) {
+    categories: () => db.select({ id: category.id, name: category.name, parentId: category.parentId })
+      .from(category).orderBy(asc(category.name)).limit(1000),
+    async addCategory(input: z.infer<typeof newCategory>, actorId: string) {
+      return db.transaction(async (tx) => {
+        await assertStockWriter(tx, actorId);
+        await tx.execute(sql`select pg_advisory_xact_lock(802459, 1)`);
+        if (input.parentId) {
+          const [parent] = await tx.select({ id: category.id }).from(category)
+            .where(and(eq(category.id, input.parentId), isNull(category.parentId)));
+          if (!parent) throw new Conflict("Choose a main category.");
+        }
+        const [duplicate] = await tx.select({ id: category.id }).from(category).where(and(
+          sql`lower(${category.name}) = lower(${input.name})`,
+          input.parentId ? eq(category.parentId, input.parentId) : isNull(category.parentId),
+        ));
+        if (duplicate) throw new Conflict("A category with that name already exists at this level.");
+        const [created] = await tx.insert(category).values(input).returning();
+        await tx.insert(audit).values({ actorId, subjectId: created.id, action: "category.created" });
+        return created;
+      });
+    },
+    async valuation() {
+      const stock = db.select({
+        categoryId: item.categoryId, kind: item.kind,
+        currency: currency.as("valuation_currency"), unitCost: unitCost.as("valuation_unit_cost"), available: available.as("valuation_available"),
+      }).from(item).leftJoin(movement, eq(movement.itemId, item.id)).groupBy(item.id).as("current_inventory");
+      return db.select({
+        categoryId: stock.categoryId, kind: stock.kind, currency: stock.currency,
+        units: sql<string>`sum(${stock.available})::text`,
+        valueMinor: sql<string | null>`sum(${stock.available}::numeric * ${stock.unitCost})::text`,
+      }).from(stock).where(sql`${stock.available} > 0`)
+        .groupBy(stock.categoryId, stock.kind, stock.currency).orderBy(stock.categoryId, stock.kind, stock.currency);
+    },
+    async list(page: number, main?: string, sub?: string) {
       const pageSize = 50;
       const rows = await db.select({
-        id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name,
-        available: sql<number>`coalesce(sum(${signedQuantity}), 0)`.mapWith(Number),
+        id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name, categoryId: item.categoryId,
+        available: available.mapWith(Number), unitCostMinor: unitCost.mapWith(Number), currency,
       }).from(item).innerJoin(category, eq(item.categoryId, category.id))
         .leftJoin(movement, eq(movement.itemId, item.id))
+        .where(and(main ? or(eq(category.id, main), eq(category.parentId, main)) : undefined, sub ? eq(category.id, sub) : undefined))
         .groupBy(item.id, category.name).orderBy(asc(item.code))
         .offset((page - 1) * pageSize).limit(pageSize + 1);
       return { rows: rows.slice(0, pageSize), page, hasMore: rows.length > pageSize };
@@ -79,7 +132,8 @@ export function liveCatalog(db: Database) {
         const [existing] = await tx.select().from(movement).where(eq(movement.idempotencyKey, input.idempotencyKey));
         if (existing) {
           if (existing.itemId !== input.itemId || existing.actorId !== actorId || existing.kind !== input.kind
-            || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference) {
+            || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference
+            || (existing.unitCostMinor ?? undefined) !== input.unitCostMinor || (existing.currency ?? undefined) !== input.currency) {
             throw new Conflict("This posting reference has already been used for a different request.");
           }
           return { entry: existing, replayed: true };

@@ -1,6 +1,10 @@
-import { Camera, ChevronRight, Search } from "lucide-react";
-import { actions, balances, formatDate, maintenanceStatus, mostRecent, openQuantity, type Action, type Entry, type Workspace } from "./model";
-import { Badge, card, Empty, fieldClass, secondary } from "./ui";
+import { useState } from "react";
+import { Camera, ChevronRight, FolderTree, Plus, Search } from "lucide-react";
+import { categoryLabel, categoryPath, childrenOf, mainCategories, matchesCategory } from "./categories";
+import { CategoryFields } from "./category-fields";
+import { actions, formatDate, maintenanceStatus, mostRecent, openQuantity, type Action, type Entry, type Workspace } from "./model";
+import { inventoryValuation, moneyLabel, quantityValue } from "./valuation";
+import { Badge, card, Empty, fieldClass, secondary, textButton } from "./ui";
 
 export function SearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   return (
@@ -46,18 +50,21 @@ function matches(query: string, ...values: string[]) {
   return values.some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
 }
 
-export function InventoryList({ workspace, search, onSearch, filter, onFilter, onDetail }: {
-  workspace: Workspace; search: string; onSearch: (value: string) => void; filter: string; onFilter: (value: string) => void; onDetail: (id: string) => void;
+export function InventoryList({ workspace, search, onSearch, filter, onFilter, onDetail, categoryFocus }: {
+  workspace: Workspace; search: string; onSearch: (value: string) => void; filter: string; onFilter: (value: string) => void;
+  onDetail: (id: string) => void; categoryFocus: string;
 }) {
-  const visible = workspace.items.flatMap((item) => {
-    const stock = balances(item, workspace.entries);
-    const category = workspace.categories.find((record) => record.id === item.categoryId)?.name ?? "";
+  const initial = categoryPath(workspace.categories, categoryFocus);
+  const [main, setMain] = useState(initial.main?.id ?? "");
+  const [sub, setSub] = useState(initial.sub?.id ?? "");
+  const visible = inventoryValuation(workspace).flatMap(({ item, stock, cost }) => {
+    const category = categoryLabel(workspace.categories, item.categoryId);
     const low = item.minimum > 0 && stock.available <= item.minimum;
     if (filter === "archived" ? !item.archived : item.archived) return [];
     if (filter === "low" && !low) return [];
-    if (filter !== "all" && filter !== "low" && filter !== "archived" && category !== filter) return [];
+    if (!matchesCategory(workspace.categories, item.categoryId, main, sub)) return [];
     if (!matches(search, item.name, item.id, item.serial, category, item.location, item.details?.fields.sku ?? "", item.details?.fields.brand ?? "", item.details?.fields.supplier ?? "")) return [];
-    return [{ item, stock, category, low }];
+    return [{ item, stock, category, low, cost }];
   });
 
   return (
@@ -66,19 +73,23 @@ export function InventoryList({ workspace, search, onSearch, filter, onFilter, o
         <SearchField value={search} onChange={onSearch} label="Search inventory" />
         <select aria-label="Inventory filter" value={filter} onChange={(event) => onFilter(event.target.value)} className={fieldClass + " w-auto max-w-full"}>
           <option value="all">Active inventory</option><option value="low">Low stock only</option><option value="archived">Archived items</option>
-          {workspace.categories.map((category) => <option key={category.id}>{category.name}</option>)}
         </select>
+        <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:w-auto">
+          <CategoryFields categories={workspace.categories} main={main} sub={sub}
+            onMain={(id) => { setMain(id); setSub(""); }} onSub={setSub} />
+        </div>
         <span className="ml-auto text-xs text-muted">{visible.length} of {workspace.items.length} items</span>
       </div>
       <DataTable
         label="Inventory items" empty="No inventory items match your search."
-        columns={[{ id: "item", label: "Item name" }, { id: "category", label: "Category" }, { id: "type", label: "Tracking type" }, { id: "location", label: "Storage location" }, { id: "available", label: "Available" }, { id: "status", label: "Status" }]}
-        rows={visible.map(({ item, stock, category, low }) => ({
+        columns={[{ id: "item", label: "Item name" }, { id: "category", label: "Category / subcategory" }, { id: "type", label: "Tracking type" }, { id: "location", label: "Storage location" }, { id: "available", label: "Available" }, { id: "value", label: "Stock value" }, { id: "status", label: "Status" }]}
+        rows={visible.map(({ item, stock, category, low, cost }) => ({
           id: item.id,
           cells: [
             <RecordButton key="record" title={item.name} id={item.id} onOpen={() => onDetail(item.id)} />,
             category, item.kind, item.location,
             <strong key="available" className="tabular-nums">{stock.available}</strong>,
+            cost ? moneyLabel(quantityValue(cost, stock.total), cost.currency) : "Unpriced",
             item.archived ? <Badge key="archived" tone="neutral">Archived</Badge> : low ? <Badge key="low" tone="amber">Low stock</Badge> : <Badge key="available" tone={stock.available ? "green" : "neutral"}>{stock.available ? "Available" : "Unavailable"}</Badge>,
           ],
         }))}
@@ -128,8 +139,9 @@ export function EntryList({ workspace, action, search, onSearch, openEntry }: {
   );
 }
 
-export function Directory({ workspace, view, openEmployee, openCategory }: {
-  workspace: Workspace; view: "employees" | "categories"; openEmployee: (id: string) => void; openCategory: (name: string) => void;
+export function Directory({ workspace, view, openEmployee, openCategory, addSubcategory }: {
+  workspace: Workspace; view: "employees" | "categories"; openEmployee: (id: string) => void;
+  openCategory: (id: string) => void; addSubcategory: (id: string) => void;
 }) {
   return (
     <section className={card}>
@@ -148,14 +160,34 @@ export function Directory({ workspace, view, openEmployee, openCategory }: {
         />
       ) : (
         <ul className="divide-y divide-line">
-          {workspace.categories.map((category) => (
-            <li key={category.id}>
-              <button onClick={() => openCategory(category.name)} className="flex w-full items-center justify-between gap-3 rounded-lg px-5 py-4 text-left hover:bg-canvas">
-                <span><strong className="block text-sm">{category.name}</strong><span className="text-xs text-muted">{workspace.items.filter((item) => item.categoryId === category.id).length} items</span></span>
-                <ChevronRight className="size-4 text-muted" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+          {mainCategories(workspace.categories).map((category) => {
+            const children = childrenOf(workspace.categories, category.id);
+            const count = workspace.items.filter((item) => !item.archived && matchesCategory(workspace.categories, item.categoryId, category.id, "")).length;
+            return (
+              <li key={category.id} className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button onClick={() => openCategory(category.id)} className="flex min-w-0 items-center gap-3 rounded text-left">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-brand"><FolderTree className="size-4" aria-hidden="true" /></span>
+                    <span><strong className="block text-sm">{category.name}</strong><span className="text-xs text-muted">{count} active items · {children.length} subcategories</span></span>
+                  </button>
+                  <button onClick={() => addSubcategory(category.id)} className={textButton}><Plus className="size-4" /> Add subcategory</button>
+                </div>
+                {children.length > 0 && (
+                  <ul className="mt-3 grid gap-1 border-l border-line pl-3 sm:ml-4">
+                    {children.map((child) => (
+                      <li key={child.id}>
+                        <button onClick={() => openCategory(child.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-canvas">
+                          <span className="flex-1">{child.name}</span>
+                          <span className="text-xs text-muted">{workspace.items.filter((item) => !item.archived && item.categoryId === child.id).length} items</span>
+                          <ChevronRight className="size-3.5 text-muted" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

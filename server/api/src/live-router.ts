@@ -7,7 +7,7 @@ import { createClient } from "redis";
 import { asc, eq } from "drizzle-orm";
 import { connectDatabase, schema } from "@xyric-sphere/db";
 import { z } from "zod";
-import { accountView, Conflict, liveCatalog, newItem, newMovement, roles } from "./live-catalog.js";
+import { accountView, Conflict, liveCatalog, newCategory, newItem, newMovement, roles } from "./live-catalog.js";
 import { liveMedia, mediaTypes } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
@@ -111,20 +111,30 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   router.use(access);
   router.get("/session", (_request, response) => { response.json(response.locals.account); });
   router.get("/categories", async (_request, response) => { response.json(await catalog.categories()); });
+  router.post("/categories", canManageStock, async (request, response) => {
+    const input = newCategory.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter a category name and choose a main category if needed."); return; }
+    response.status(201).json(await catalog.addCategory(input.data, response.locals.account.id));
+  });
+  router.get("/valuation", async (_request, response) => { response.json(await catalog.valuation()); });
   router.get("/items", async (request, response) => {
-    const page = z.coerce.number().int().min(1).max(1000).safeParse(request.query.page ?? 1);
-    if (!page.success) { problem(response, 400, "Choose a valid page number."); return; }
-    response.json(await catalog.list(page.data));
+    const filters = z.object({
+      page: z.coerce.number().int().min(1).max(1000).default(1),
+      main: z.uuid().optional(),
+      sub: z.uuid().optional(),
+    }).safeParse(request.query);
+    if (!filters.success) { problem(response, 400, "Choose a valid page and category filter."); return; }
+    response.json(await catalog.list(filters.data.page, filters.data.main, filters.data.sub));
   });
   router.post("/items", canManageStock, async (request, response) => {
     const input = newItem.safeParse(request.body);
-    if (!input.success) { problem(response, 400, "Enter an item name, category, and tracking type."); return; }
+    if (!input.success) { problem(response, 400, "Enter a name, category, and tracking type. Optional cost needs a currency."); return; }
     response.status(201).json(await catalog.add(input.data, response.locals.account.id));
   });
   router.get("/movements", async (_request, response) => { response.json(await catalog.history()); });
   router.post("/movements", canManageStock, async (request, response) => {
     const input = newMovement.safeParse(request.body);
-    if (!input.success) { problem(response, 400, "Enter a valid item, quantity, date, and reference."); return; }
+    if (!input.success) { problem(response, 400, "Enter an item, quantity, date, and reference. Optional receipt cost needs a currency."); return; }
     const value = await catalog.post(input.data, response.locals.account.id);
     response.status(value.replayed ? 200 : 201).json(value.entry);
   });

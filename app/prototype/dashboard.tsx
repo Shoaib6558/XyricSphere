@@ -2,11 +2,14 @@ import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Boxes, CalendarDays, ClipboardList, Package, TriangleAlert, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
+import { mainCategories, matchesCategory } from "./categories";
+import { ValueDashboard } from "./value-dashboard";
 import { actions, balances, dateKey, formatDate, mostRecent, numberFormat, openQuantity, type Workspace } from "./model";
 import { Badge, card, Empty, textButton } from "./ui";
 
-export function Dashboard({ workspace, viewInventory, viewActivity, openEntry }: {
-  workspace: Workspace; viewInventory: (lowStock?: boolean) => void; viewActivity: () => void; openEntry: (id: string) => void;
+export function Dashboard({ workspace, viewInventory, viewValuation, viewActivity, openEntry }: {
+  workspace: Workspace; viewInventory: (lowStock?: boolean, category?: string) => void; viewValuation: () => void;
+  viewActivity: () => void; openEntry: (id: string) => void;
 }) {
   const [period, setPeriod] = useState(6);
   const [chartView, setChartView] = useState("Stock movements");
@@ -27,7 +30,7 @@ export function Dashboard({ workspace, viewInventory, viewActivity, openEntry }:
   }
   const lowStock = stock.filter((row) => row.item.minimum > 0 && row.available <= row.item.minimum);
   const metrics = [
-    { title: "Inventory items", value: activeItems.length, icon: Boxes, tone: "bg-tint text-brand", detail: workspace.categories.length + " categories" },
+    { title: "Inventory items", value: activeItems.length, icon: Boxes, tone: "bg-tint text-brand", detail: mainCategories(workspace.categories).length + " main categories" },
     { title: "Available stock", value: available, icon: Package, tone: "bg-success-bg text-success", detail: "Units ready to use" },
     { title: "Assigned assets", value: assigned, icon: ClipboardList, tone: "bg-violet-bg text-violet", detail: "Units with employees" },
     { title: "Low stock items", value: lowStock.length, icon: TriangleAlert, tone: "bg-warning-bg text-warning", detail: "At or below minimum" },
@@ -57,9 +60,9 @@ export function Dashboard({ workspace, viewInventory, viewActivity, openEntry }:
 
   const issuedLabel = chartView === "Asset allocations" ? "Assigned" : chartView === "Consumable usage" ? "Consumed" : "Issued";
   const chartMaximum = Math.max(20, Math.ceil(Math.max(...months.flatMap(({ received, issued }) => [received, issued])) / 20) * 20);
-  const categories = workspace.categories.map((category) => ({
+  const categories = mainCategories(workspace.categories).map((category) => ({
     ...category,
-    count: activeItems.filter((item) => item.categoryId === category.id).length,
+    count: activeItems.filter((item) => matchesCategory(workspace.categories, item.categoryId, category.id, "")).length,
   }));
   const categoryColors = ["var(--color-chart-blue)", "var(--color-chart-light)", "#7b5cc0", "#329e8a", "#e9ab54"];
   let progress = 0;
@@ -96,6 +99,9 @@ export function Dashboard({ workspace, viewInventory, viewActivity, openEntry }:
           </li>
         ))}
       </ul>
+
+      <ValueDashboard workspace={workspace} openCategory={(id) => viewInventory(false, id)} openReport={viewValuation} />
+
       <div className="grid min-w-0 gap-5 xl:grid-cols-[1.65fr_1fr]">
         <section className={card + " min-w-0 p-4 sm:p-5"} aria-labelledby="movements-title">
           <div className="flex flex-wrap items-start justify-between gap-3">

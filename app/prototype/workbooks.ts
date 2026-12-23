@@ -1,6 +1,8 @@
+import { childrenOf, mainCategories } from "./categories";
 import { addItem, type ItemInput, type Kind, type Workspace } from "./model";
 
-export const inventoryHeaders = ["Item name", "Category", "Tracking type", "Opening quantity", "Minimum stock", "Storage location", "Serial number", "SKU"];
+const baseHeaders = ["Item name", "Category", "Tracking type", "Opening quantity", "Minimum stock", "Storage location", "Serial number", "SKU"];
+export const inventoryHeaders = [...baseHeaders, "Subcategory", "Purchase price per unit", "Currency"];
 export type ReportValue = string | number;
 
 function safeCsv(value: ReportValue) {
@@ -34,7 +36,9 @@ export async function readInventoryWorkbook(file: File) {
   }
   const { readSheet } = await import("read-excel-file/browser");
   const [heading, ...rows] = await readSheet(file);
-  if (!heading || !inventoryHeaders.every((label, index) => String(heading[index] ?? "").trim().toLowerCase() === label.toLowerCase())) {
+  if (!heading || !baseHeaders.every((label, index) => String(heading[index] ?? "").trim().toLowerCase() === label.toLowerCase())
+    || heading.slice(baseHeaders.length).some((label, index) => label !== null
+      && String(label).trim().toLowerCase() !== inventoryHeaders[baseHeaders.length + index]?.toLowerCase())) {
     throw new Error("Use the inventory template and keep its column headings in order.");
   }
   const nonempty = rows.filter((row) => row.some((cell) => cell !== null));
@@ -45,23 +49,31 @@ export async function readInventoryWorkbook(file: File) {
 export function importInventory(workspace: Workspace, rows: unknown[][]) {
   return rows.reduce((data, row, index) => {
     try {
-      const [name, categoryName, kind, opening, minimum, location, serial, sku] = inventoryHeaders.map((_, column) => {
+      const [name, categoryName, kind, opening, minimum, location, serial, sku, subcategoryName, price, rawCurrency] = inventoryHeaders.map((_, column) => {
         const cell = row[column];
         if (cell === null || cell === undefined) return "";
         if (typeof cell !== "number" && typeof cell !== "string") throw new Error("Enter text or a number in each column.");
         return String(cell).trim();
       });
-      const category = data.categories.find((entry) => entry.name.toLowerCase() === categoryName.toLowerCase());
-      if (!category) throw new Error("Use an existing category.");
+      const category = mainCategories(data.categories).find((entry) => entry.name.toLowerCase() === categoryName.toLowerCase());
+      if (!category) throw new Error("Use an existing main category.");
+      const subcategory = subcategoryName ? childrenOf(data.categories, category.id).find((entry) => entry.name.toLowerCase() === subcategoryName.toLowerCase()) : undefined;
+      if (subcategoryName && !subcategory) throw new Error("Use a subcategory from the selected main category.");
+      const currency = rawCurrency.toUpperCase();
+      if (price || currency) {
+        if (!/^\d{1,8}(\.\d{1,2})?$/.test(price) || !/^[A-Z]{3}$/.test(currency)) {
+          throw new Error("Enter a purchase price and a three-letter currency code together.");
+        }
+      }
       if (kind !== "Fixed asset" && kind !== "Consumable") throw new Error("Use Fixed asset or Consumable as the tracking type.");
       if ([name, location, serial, sku].some((value) => value.length > 90)) throw new Error("Each text value must be 90 characters or less.");
       if (sku && data.items.some((item) => item.details?.fields.sku?.toLowerCase() === sku.toLowerCase())) {
         throw new Error("This SKU is already in use.");
       }
       const input: ItemInput = {
-        name, categoryId: category.id, kind: kind as Kind, location, serial,
+        name, categoryId: subcategory?.id ?? category.id, kind: kind as Kind, location, serial,
         opening: Number(opening), minimum: Number(minimum), photos: [],
-        details: { fields: sku ? { sku } : {}, custom: [] },
+        details: { fields: { ...(sku ? { sku } : {}), ...(price ? { purchasePrice: price, currency } : {}) }, custom: [] },
       };
       return addItem(data, input);
     } catch (error) {

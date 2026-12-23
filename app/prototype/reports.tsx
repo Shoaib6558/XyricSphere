@@ -1,11 +1,16 @@
 import { Download, Printer } from "lucide-react";
 import { useState } from "react";
+import { categoryLabel, matchesCategory } from "./categories";
+import { CategoryFields } from "./category-fields";
+import { inventoryValuation, moneyLabel, valueSummary } from "./valuation";
+import { valueReportData, valuationReports, type ValuationReport, type ValuationReportData } from "./valuation-reports";
 import { actions, balances, maintenanceStatus, mostRecent, openQuantity, type Entry, type Workspace } from "./model";
 import { card, Empty, Field, fieldClass, secondary } from "./ui";
 import { downloadCsv, downloadWorkbook, printDocument, type ReportValue } from "./workbooks";
 
 const reports = {
   balances: "Stock balance report",
+  ...valuationReports,
   register: "Complete inventory register",
   available: "Available stock",
   low: "Low stock",
@@ -22,8 +27,8 @@ const reports = {
 };
 
 type Report = keyof typeof reports;
-type Filters = { from: string; to: string; employee: string; department: string; category: string; item: string; status: string };
-const initial: Filters = { from: "", to: "", employee: "", department: "", category: "", item: "", status: "" };
+type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; status: string; kind: string; currency: string };
+const initial: Filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", status: "", kind: "", currency: "" };
 const stockReports: Report[] = ["balances", "register", "available", "low", "damaged"];
 const allocationReports: Report[] = ["allocated", "departments", "clearance"];
 const reportStatuses = ["Available", "Low stock", "Assigned", "Returned", "Damaged", "Under repair", "Missing", "Lost", "Archived", "Reported", "Under inspection", "Repaired", "Unrepairable", "Posted", "Unavailable", "Outstanding"];
@@ -35,7 +40,8 @@ function state(entry: Entry, entries: Entry[]) {
   return "Posted";
 }
 
-function reportData(workspace: Workspace, report: Report, filter: Filters): { headings: string[]; rows: ReportValue[][] } {
+function reportData(workspace: Workspace, report: Report, filter: Filters): { headings: string[]; rows: ReportValue[][]; summary?: ValuationReportData["summary"] } {
+  if (Object.hasOwn(valuationReports, report)) return valueReportData(workspace, report as ValuationReport, filter);
   if (report === "activity") {
     return {
       headings: ["Date and time", "Change"],
@@ -45,13 +51,12 @@ function reportData(workspace: Workspace, report: Report, filter: Filters): { he
     };
   }
 
-  const categories = new Map(workspace.categories.map((record) => [record.id, record.name]));
   const employees = new Map(workspace.employees.map((record) => [record.id, record]));
   const items = new Map(workspace.items.map((record) => [record.id, record]));
   const isStock = stockReports.includes(report);
   if (isStock) {
     const rows = workspace.items.flatMap((item) => {
-      if ((filter.category && item.categoryId !== filter.category) || (filter.item && item.id !== filter.item)) return [];
+      if (!matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory) || (filter.item && item.id !== filter.item)) return [];
       const stock = balances(item, workspace.entries);
       const low = item.minimum > 0 && stock.available <= item.minimum;
       if (report === "available" && (item.archived || stock.available <= 0)) return [];
@@ -61,7 +66,7 @@ function reportData(workspace: Workspace, report: Report, filter: Filters): { he
       const statuses = [status, ...(stock.assigned > 0 ? ["Assigned"] : []), ...(stock.damaged > 0 ? ["Damaged"] : []), ...(stock.repair > 0 ? ["Under repair"] : [])];
       if (filter.status && !statuses.includes(filter.status)) return [];
       if (report === "register") {
-        return [[item.id, item.name, categories.get(item.categoryId) ?? "", item.kind, item.serial,
+        return [[item.id, item.name, categoryLabel(workspace.categories, item.categoryId), item.kind, item.serial,
           item.details?.fields.sku ?? "", item.location, stock.total, status]];
       }
       return [[item.id, item.name, stock.available, stock.assigned, stock.damaged, stock.repair, stock.total, status]];
@@ -80,7 +85,7 @@ function reportData(workspace: Workspace, report: Report, filter: Filters): { he
     const itemName = item?.name ?? entry.itemId;
     if ((filter.from && entry.date < filter.from) || (filter.to && entry.date > filter.to)
       || (filter.employee && filter.employee !== entry.employeeId) || (filter.department && department !== filter.department)
-      || (filter.category && filter.category !== item?.categoryId) || (filter.item && filter.item !== entry.itemId)) return [];
+      || ((filter.category || filter.subcategory) && (!item || !matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory))) || (filter.item && filter.item !== entry.itemId)) return [];
     const status = report === "clearance" ? "Outstanding" : state(entry, workspace.entries);
     if (filter.status && filter.status !== status) return [];
     if (isAllocation && entry.action !== "assign") return [];
@@ -117,18 +122,22 @@ function reportData(workspace: Workspace, report: Report, filter: Filters): { he
       entry.id, entry.date, itemName, employee, department, actions[entry.action].verb, quantity, status]) };
 }
 
-export function Reports({ workspace, initialReport = "balances" }: { workspace: Workspace; initialReport?: Report }) {
+export function Reports({ workspace, initialReport = "balances", initialEmployee = "" }: {
+  workspace: Workspace; initialReport?: Report; initialEmployee?: string;
+}) {
   const [report, setReport] = useState<Report>(initialReport);
-  const [filter, setFilter] = useState(initial);
+  const [filter, setFilter] = useState({ ...initial, employee: initialEmployee });
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
-  const isStock = stockReports.includes(report);
+  const isValue = Object.hasOwn(valuationReports, report);
+  const isStock = stockReports.includes(report) || (isValue && report !== "employeeValue");
   const isActivity = report === "activity";
-  const { headings, rows } = reportData(workspace, report, filter);
+  const { headings, rows, summary } = reportData(workspace, report, filter);
+  const currencies = isValue && report !== "categoryQuantity" ? [...valueSummary(inventoryValuation(workspace)).totals.keys()].sort() : [];
   const departments = [...new Set([...workspace.employees.map((employee) => employee.department), ...workspace.entries.flatMap((entry) => entry.department ? [entry.department] : [])])].sort();
   const fileName = "xyric-sphere-" + report;
   function update(key: keyof Filters, value: string) {
-    setFilter((current) => ({ ...current, [key]: value }));
+    setFilter((current) => ({ ...current, [key]: value, ...(key === "category" ? { subcategory: "" } : {}) }));
   }
   async function excel() {
     setExporting(true);
@@ -171,17 +180,32 @@ export function Reports({ workspace, initialReport = "balances" }: { workspace: 
           </select></Field>
         </>}
         {!isActivity && <>
-          <Field label="Category"><select className={fieldClass} value={filter.category} onChange={(event) => update("category", event.target.value)}>
-            <option value="">All categories</option>{workspace.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </select></Field>
+          <CategoryFields categories={workspace.categories} main={filter.category} sub={filter.subcategory}
+            onMain={(id) => update("category", id)} onSub={(id) => update("subcategory", id)} />
           <Field label="Inventory item"><select className={fieldClass} value={filter.item} onChange={(event) => update("item", event.target.value)}>
             <option value="">All items</option>{workspace.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
-          <Field label="Status"><select className={fieldClass} value={filter.status} onChange={(event) => update("status", event.target.value)}>
+          {!isValue ? <Field label="Status"><select className={fieldClass} value={filter.status} onChange={(event) => update("status", event.target.value)}>
             <option value="">All statuses</option>{reportStatuses.map((status) => <option key={status}>{status}</option>)}
-          </select></Field>
+          </select></Field> : <>
+            <Field label="Tracking type"><select className={fieldClass} value={filter.kind} onChange={(event) => update("kind", event.target.value)}>
+              <option value="">All types</option><option>Fixed asset</option><option>Consumable</option>
+            </select></Field>
+            {report !== "categoryQuantity" && <Field label="Currency"><select className={fieldClass} value={filter.currency} onChange={(event) => update("currency", event.target.value)}>
+              <option value="">All currencies</option><option value="unpriced">Unpriced</option>{currencies.map((currency) => <option key={currency}>{currency}</option>)}
+            </select></Field>}
+          </>}
         </>}
       </div>
+      {summary && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-xs sm:px-5" aria-label="Filtered report totals">
+          <strong className="rounded bg-tint px-2.5 py-1.5 text-brand">{summary.units.toLocaleString("en")} units</strong>
+          {report !== "categoryQuantity" && [...summary.values].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => (
+            <strong key={currency} className="rounded bg-success-bg px-2.5 py-1.5 text-success">{moneyLabel(amount, currency)}</strong>
+          ))}
+          {report !== "categoryQuantity" && summary.unpriced > 0 && <span className="rounded bg-warning-bg px-2.5 py-1.5 text-warning">{summary.unpriced} units unpriced</span>}
+        </div>
+      )}
       {rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm" aria-label={reports[report]}>
