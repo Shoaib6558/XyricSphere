@@ -25,12 +25,20 @@ import { importInventory } from "./workbooks";
 import { updateWorkspace } from "./storage";
 import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
 
+const categoryMenu = {
+  label: "Categories",
+  icon: FolderTree,
+  children: [
+    { view: "categories", label: "Main Categories", icon: FolderTree },
+    { view: "subcategories", label: "Subcategories", icon: Tag },
+  ],
+} as const;
+
 const navigation = [
   { label: "Workspace", items: [
     { view: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { view: "inventory", label: "Inventory", icon: Boxes },
-    { view: "categories", label: "Main Categories", icon: FolderTree },
-    { view: "subcategories", label: "Subcategories", icon: Tag },
+    categoryMenu,
     { view: "employees", label: "Employees", icon: Users },
     { view: "suppliers", label: "Suppliers", icon: Store },
   ] },
@@ -46,7 +54,11 @@ const navigation = [
   ] },
 ] as const;
 
-type NavItem = typeof navigation[number]["items"][number];
+type NavEntry = typeof navigation[number]["items"][number];
+type NavItem = Exclude<NavEntry, typeof categoryMenu> | typeof categoryMenu.children[number];
+const navigationItems = navigation.flatMap<NavItem>((group) =>
+  group.items.flatMap<NavItem>((item) => "children" in item ? item.children : [item]),
+);
 type View = NavItem["view"] | "activity";
 type Overlay =
   | { type: "new" | "navigation" | "newEmployee" | "importInventory" }
@@ -94,28 +106,45 @@ function Brand() {
 }
 
 function Navigation({ view, onNavigate, mobile = false }: { view: View; onNavigate: (view: View) => void; mobile?: boolean }) {
+  const idle = mobile ? "text-muted hover:bg-canvas" : "text-sidebar-text hover:bg-sidebar-active/55 hover:text-white";
+  const selected = mobile ? "bg-tint text-brand" : "bg-sidebar-active text-white";
+  const rowClass = "relative flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] font-semibold ";
+
+  function renderItem({ view: page, label, icon: Icon }: NavItem) {
+    const active = page === view;
+    return (
+      <li key={page}>
+        <button type="button" aria-current={active ? "page" : undefined} onClick={() => onNavigate(page)}
+          className={rowClass + (active ? selected : idle)}>
+          {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-chart-light" />}
+          <Icon className="size-[17px] shrink-0" aria-hidden="true" strokeWidth={1.8} /> {label}
+        </button>
+      </li>
+    );
+  }
+
   return (
     <nav aria-label="Main navigation" className="space-y-5">
       {navigation.map((group) => (
         <div key={group.label}>
           <p className={"mb-2 px-3 text-[10px] font-bold tracking-[0.13em] uppercase " + (mobile ? "text-soft" : "text-sidebar-text")}>{group.label}</p>
           <ul className="space-y-0.5">
-            {group.items.map(({ view: page, label, icon: Icon }) => {
-              const active = page === view;
-              const colors = mobile
-                ? active ? "bg-tint text-brand" : "text-muted hover:bg-canvas"
-                : active ? "bg-sidebar-active text-white" : "text-sidebar-text hover:bg-sidebar-active/55 hover:text-white";
+            {group.items.map((item) => {
+              if (!("children" in item)) return renderItem(item);
+
+              const Icon = item.icon;
               return (
-                <li key={page}>
-                  <button
-                    type="button"
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => onNavigate(page)}
-                    className={"relative flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] font-semibold " + colors}
-                  >
-                    {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-chart-light" />}
-                    <Icon className="size-[17px] shrink-0" aria-hidden="true" strokeWidth={1.8} /> {label}
-                  </button>
+                <li key={item.label}>
+                  <details className="group/menu" open={item.children.some((child) => child.view === view)}>
+                    <summary className={rowClass + "cursor-pointer list-none marker:hidden [&::-webkit-details-marker]:hidden " + idle}>
+                      <Icon className="size-[17px] shrink-0" aria-hidden="true" strokeWidth={1.8} />
+                      <span className="flex-1">{item.label}</span>
+                      <ChevronRight className="size-3.5 shrink-0 group-open/menu:rotate-90" aria-hidden="true" />
+                    </summary>
+                    <ul aria-label={item.label} className={"mt-0.5 ml-5 space-y-0.5 border-l pl-2 " + (mobile ? "border-line" : "border-sidebar-active")}>
+                      {item.children.map(renderItem)}
+                    </ul>
+                  </details>
                 </li>
               );
             })}
@@ -329,7 +358,7 @@ export function Prototype() {
   }
 
   const [title, summary] = pageCopy[view];
-  const navLabel = navigation.flatMap<NavItem>((group) => group.items).find((item) => item.view === view)?.label ?? "Activity";
+  const navLabel = navigationItems.find((item) => item.view === view)?.label ?? "Activity";
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
     view === "categories" ? "Add main category" : view === "subcategories" ? "Add subcategory" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
   const selectedSupplier = overlay?.type === "supplier" ? workspace?.suppliers?.find((record) => record.id === overlay.id) : undefined;
