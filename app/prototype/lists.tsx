@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Camera, ChevronRight, FolderTree, Plus, Search } from "lucide-react";
-import { categoryLabel, categoryPath, childrenOf, mainCategories, matchesCategory } from "./categories";
+import { Camera, Search } from "lucide-react";
+import { categoryLabel, categoryPath, matchesCategory } from "./categories";
 import { CategoryFields } from "./category-fields";
 import { actions, formatDate, maintenanceStatus, mostRecent, openQuantity, type Action, type Entry, type Workspace } from "./model";
 import { inventoryValuation, moneyLabel, quantityValue } from "./valuation";
-import { Badge, card, Empty, fieldClass, secondary, textButton } from "./ui";
+import { Badge, card, Empty, fieldClass, secondary } from "./ui";
 
 export function SearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   return (
@@ -139,57 +139,23 @@ export function EntryList({ workspace, action, search, onSearch, openEntry }: {
   );
 }
 
-export function Directory({ workspace, view, openEmployee, openCategory, addSubcategory }: {
-  workspace: Workspace; view: "employees" | "categories"; openEmployee: (id: string) => void;
-  openCategory: (id: string) => void; addSubcategory: (id: string) => void;
+export function EmployeeDirectory({ workspace, openEmployee }: {
+  workspace: Workspace; openEmployee: (id: string) => void;
 }) {
   return (
     <section className={card}>
-      {view === "employees" ? (
-        <DataTable
-          label="Employees" empty="No employees have been added."
-          columns={[{ id: "name", label: "Employee" }, { id: "role", label: "Designation" }, { id: "team", label: "Department" }, { id: "assets", label: "Assigned units" }]}
-          rows={workspace.employees.map((employee) => ({
-            id: employee.id,
-            cells: [
-              <RecordButton key="employee" title={employee.name} id={employee.id} onOpen={() => openEmployee(employee.id)} />,
-              employee.role, employee.department,
-              workspace.entries.reduce((sum, entry) => sum + (entry.action === "assign" && entry.employeeId === employee.id ? openQuantity(entry, workspace.entries) : 0), 0),
-            ],
-          }))}
-        />
-      ) : (
-        <ul className="divide-y divide-line">
-          {mainCategories(workspace.categories).map((category) => {
-            const children = childrenOf(workspace.categories, category.id);
-            const count = workspace.items.filter((item) => !item.archived && matchesCategory(workspace.categories, item.categoryId, category.id, "")).length;
-            return (
-              <li key={category.id} className="p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <button onClick={() => openCategory(category.id)} className="flex min-w-0 items-center gap-3 rounded text-left">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-brand"><FolderTree className="size-4" aria-hidden="true" /></span>
-                    <span><strong className="block text-sm">{category.name}</strong><span className="text-xs text-muted">{count} active items · {children.length} subcategories</span></span>
-                  </button>
-                  <button onClick={() => addSubcategory(category.id)} className={textButton}><Plus className="size-4" /> Add subcategory</button>
-                </div>
-                {children.length > 0 && (
-                  <ul className="mt-3 grid gap-1 border-l border-line pl-3 sm:ml-4">
-                    {children.map((child) => (
-                      <li key={child.id}>
-                        <button onClick={() => openCategory(child.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-canvas">
-                          <span className="flex-1">{child.name}</span>
-                          <span className="text-xs text-muted">{workspace.items.filter((item) => !item.archived && item.categoryId === child.id).length} items</span>
-                          <ChevronRight className="size-3.5 text-muted" aria-hidden="true" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <DataTable
+        label="Employees" empty="No employees have been added."
+        columns={[{ id: "name", label: "Employee" }, { id: "role", label: "Designation" }, { id: "team", label: "Department" }, { id: "assets", label: "Assigned units" }]}
+        rows={workspace.employees.map((employee) => ({
+          id: employee.id,
+          cells: [
+            <RecordButton key="employee" title={employee.name} id={employee.id} onOpen={() => openEmployee(employee.id)} />,
+            employee.role, employee.department,
+            workspace.entries.reduce((sum, entry) => sum + (entry.action === "assign" && entry.employeeId === employee.id ? openQuantity(entry, workspace.entries) : 0), 0),
+          ],
+        }))}
+      />
     </section>
   );
 }

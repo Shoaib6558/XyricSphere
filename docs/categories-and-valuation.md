@@ -2,7 +2,8 @@
 
 ## Organize inventory
 
-- Open **Categories** and choose **Add main category** for a new group. Use **Add subcategory** on a group to add its second level.
+- Open **Main Categories** to add a main category. Expand a group to see its subcategories, open its inventory, or add a subcategory with that parent selected.
+- Open **Subcategories** to search or filter by main category. Use **Add subcategory** to create a record and choose its parent.
 - When you create or edit an item, choose its main category and, if applicable, a subcategory. A main-category filter includes all its subcategories and items stored directly under it.
 - The Excel inventory template accepts **Subcategory**, **Purchase price per unit**, and **Currency** after the original columns. Existing templates still import. Use the main category name in the **Category** column and create unfamiliar categories before importing.
 

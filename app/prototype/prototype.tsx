@@ -2,7 +2,7 @@
 
 import {
   ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, ClipboardList, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
+  Check, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,7 +12,8 @@ import { Dashboard } from "./dashboard";
 import { employeeFields, entryFields, itemFields, readRecordDetails } from "./details";
 import { EntryDetailsForm, EntryForm, ItemForm } from "./forms";
 import { DetailsFields, DetailsReadout, DetailsValue, totalCost } from "./record-details";
-import { Directory, EntryList, entryBadge, InventoryList } from "./lists";
+import { MainCategoryDirectory, SubcategoryDirectory } from "./category-directory";
+import { EmployeeDirectory, EntryList, entryBadge, InventoryList } from "./lists";
 import {
   actions, addItem, archiveItem, attachPhotos, balances, editEntryDetails, formatDate, mostRecent, nextCode,
   openQuantity, postEntry, postHandover, progressMaintenance,
@@ -28,7 +29,8 @@ const navigation = [
   { label: "Workspace", items: [
     { view: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { view: "inventory", label: "Inventory", icon: Boxes },
-    { view: "categories", label: "Categories", icon: Tag },
+    { view: "categories", label: "Main Categories", icon: FolderTree },
+    { view: "subcategories", label: "Subcategories", icon: Tag },
     { view: "employees", label: "Employees", icon: Users },
     { view: "suppliers", label: "Suppliers", icon: Store },
   ] },
@@ -48,7 +50,8 @@ type NavItem = typeof navigation[number]["items"][number];
 type View = NavItem["view"] | "activity";
 type Overlay =
   | { type: "new" | "navigation" | "newEmployee" | "importInventory" }
-  | { type: "newCategory"; parentId?: string }
+  | { type: "newCategory" }
+  | { type: "newSubcategory"; parentId?: string }
   | { type: "supplier"; id?: string }
   | { type: "itemForm"; id?: string }
   | { type: "entryForm"; action: Action; item?: string }
@@ -59,7 +62,8 @@ const actionIcons = { inward: ArrowDownToLine, assign: ClipboardList, return: Ro
 const pageCopy: Record<View, [string, string]> = {
   dashboard: ["Inventory overview", "Monitor office inventory, employee allocations, and stock activity."],
   inventory: ["Inventory", "Track fixed assets and consumables across storage locations."],
-  categories: ["Categories", "Organize inventory items into stock and asset groups."],
+  categories: ["Main categories", "Expand a main category to view and manage its subcategories."],
+  subcategories: ["Subcategories", "Browse subcategories by their main category and open the matching inventory."],
   employees: ["Employees", "Find employees and review equipment currently assigned to them."],
   suppliers: ["Suppliers", "Manage supplier contacts for inventory and procurement."],
   inward: ["Stock inward", "Post receipts and review stock delivered to the office."],
@@ -273,7 +277,7 @@ export function Prototype() {
     }), "Entry details updated.", () => setOverlay({ type: "entry", id: entry.id }));
   }
 
-  function addDirectoryRecord(event: FormEvent<HTMLFormElement>, employee: boolean, employeeId?: string) {
+  function saveEmployee(event: FormEvent<HTMLFormElement>, employeeId?: string) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name") ?? "").trim();
@@ -282,20 +286,32 @@ export function Prototype() {
 
     persist((data) => {
       if (!name) throw new Error("Enter a name.");
-      if (employee) {
-        if (!department || !role) throw new Error("Enter the department and designation.");
-        const id = employeeId ?? nextCode("EMP", data.employees);
-        const record = { id, name, department, role, details: readRecordDetails(values, employeeFields) };
-        if (employeeId) {
-          if (!data.employees.some((current) => current.id === employeeId)) throw new Error("This employee is unavailable.");
-          return { ...data, employees: data.employees.map((current) => current.id === id ? record : current) };
-        }
-        return { ...data, employees: [...data.employees, record] };
+      if (!department || !role) throw new Error("Enter the department and designation.");
+      const id = employeeId ?? nextCode("EMP", data.employees);
+      const record = { id, name, department, role, details: readRecordDetails(values, employeeFields) };
+      if (employeeId) {
+        if (!data.employees.some((current) => current.id === employeeId)) throw new Error("This employee is unavailable.");
+        return { ...data, employees: data.employees.map((current) => current.id === id ? record : current) };
       }
-      return createCategory(data, name, String(values.get("parentId") ?? "") || undefined);
-    }, employeeId ? "Employee details updated." : employee ? "Employee added." : "Category added.", () => {
+      return { ...data, employees: [...data.employees, record] };
+    }, employeeId ? "Employee details updated." : "Employee added.", () => {
       setOverlay(employeeId ? { type: "employee", id: employeeId } : undefined);
     });
+  }
+
+  function saveCategory(event: FormEvent<HTMLFormElement>, isSubcategory: boolean) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const name = String(fields.get("name") ?? "");
+    const parentId = String(fields.get("parentId") ?? "");
+    persist((data) => {
+      if (isSubcategory && !parentId) throw new Error("Choose a main category.");
+      return createCategory(data, name, isSubcategory ? parentId : undefined);
+    }, isSubcategory ? "Subcategory added." : "Main category added.", () => setOverlay(undefined));
+  }
+
+  function openCategoryInventory(id: string) {
+    navigate("inventory", "all", id);
   }
 
   function openEntry(id: string) {
@@ -305,6 +321,7 @@ export function Prototype() {
   function openPrimary() {
     if (view === "inventory") show({ type: "itemForm" });
     else if (view === "categories") show({ type: "newCategory" });
+    else if (view === "subcategories") show({ type: "newSubcategory" });
     else if (view === "employees") show({ type: "newEmployee" });
     else if (view === "suppliers") show({ type: "supplier" });
     else if (isAction(view)) show({ type: "entryForm", action: view });
@@ -314,7 +331,7 @@ export function Prototype() {
   const [title, summary] = pageCopy[view];
   const navLabel = navigation.flatMap<NavItem>((group) => group.items).find((item) => item.view === view)?.label ?? "Activity";
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
-    view === "categories" ? "Add main category" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
+    view === "categories" ? "Add main category" : view === "subcategories" ? "Add subcategory" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
   const selectedSupplier = overlay?.type === "supplier" ? workspace?.suppliers?.find((record) => record.id === overlay.id) : undefined;
   const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
   const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
@@ -400,8 +417,15 @@ export function Prototype() {
           {workspace && (view === "activity" || isAction(view)) && (
             <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
           )}
-          {workspace && (view === "employees" || view === "categories") && (
-            <Directory workspace={workspace} view={view} openEmployee={(id) => show({ type: "employee", id })} openCategory={(id) => navigate("inventory", "all", id)} addSubcategory={(parentId) => show({ type: "newCategory", parentId })} />
+          {workspace && view === "employees" && (
+            <EmployeeDirectory workspace={workspace} openEmployee={(id) => show({ type: "employee", id })} />
+          )}
+          {workspace && view === "categories" && (
+            <MainCategoryDirectory workspace={workspace} openInventory={openCategoryInventory}
+              addSubcategory={(parentId) => show({ type: "newSubcategory", parentId })} />
+          )}
+          {workspace && view === "subcategories" && (
+            <SubcategoryDirectory workspace={workspace} openInventory={openCategoryInventory} />
           )}
           {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
           {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} initialEmployee={reportEmployee} />}
@@ -546,25 +570,32 @@ export function Prototype() {
         </Dialog>
       )}
 
-      {workspace && (overlay?.type === "newEmployee" || overlay?.type === "newCategory" || overlay?.type === "editEmployee") && (
-        <Dialog key={overlay.type} title={overlay.type === "editEmployee" ? "Edit employee details" : overlay.type === "newEmployee" ? "Add employee" : overlay.type === "newCategory" && overlay.parentId ? "Add subcategory" : "Add main category"} onClose={() => show()}>
+      {workspace && (overlay?.type === "newCategory" || overlay?.type === "newSubcategory") && (
+        <Dialog key={overlay.type} title={overlay.type === "newSubcategory" ? "Add subcategory" : "Add main category"} onClose={() => show()}>
           {displayError}
-          <form className="grid gap-4" onSubmit={(event) => addDirectoryRecord(event, overlay.type !== "newCategory", selectedEmployee?.id)}>
-            <Field label="Name"><input autoFocus name="name" defaultValue={selectedEmployee?.name} className={fieldClass} required maxLength={90} /></Field>
-            {overlay.type === "newCategory" && overlay.parentId && (
+          <form className="grid gap-4" onSubmit={(event) => saveCategory(event, overlay.type === "newSubcategory")}>
+            {overlay.type === "newSubcategory" && (
               <Field label="Main category">
-                <select name="parentId" className={fieldClass} defaultValue={overlay.parentId} required>
+                <select name="parentId" className={fieldClass} defaultValue={overlay.parentId ?? ""} required>
+                  <option value="" disabled>Choose a main category</option>
                   {mainCategories(workspace.categories).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
               </Field>
             )}
-            {overlay.type !== "newCategory" && (
-              <>
-                <Field label="Department"><input name="department" defaultValue={selectedEmployee?.department} className={fieldClass} required maxLength={70} /></Field>
-                <Field label="Designation"><input name="role" defaultValue={selectedEmployee?.role} className={fieldClass} required maxLength={70} /></Field>
-                <DetailsFields fields={employeeFields} details={selectedEmployee?.details} expanded={Boolean(selectedEmployee)} />
-              </>
-            )}
+            <Field label="Name"><input autoFocus name="name" className={fieldClass} required maxLength={90} /></Field>
+            <div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => show()}>Cancel</button><button className={primary} disabled={busy}>{busy ? "Saving…" : "Save category"}</button></div>
+          </form>
+        </Dialog>
+      )}
+
+      {workspace && (overlay?.type === "newEmployee" || overlay?.type === "editEmployee") && (
+        <Dialog key={overlay.type} title={selectedEmployee ? "Edit employee details" : "Add employee"} onClose={() => show()}>
+          {displayError}
+          <form className="grid gap-4" onSubmit={(event) => saveEmployee(event, selectedEmployee?.id)}>
+            <Field label="Name"><input autoFocus name="name" defaultValue={selectedEmployee?.name} className={fieldClass} required maxLength={90} /></Field>
+            <Field label="Department"><input name="department" defaultValue={selectedEmployee?.department} className={fieldClass} required maxLength={70} /></Field>
+            <Field label="Designation"><input name="role" defaultValue={selectedEmployee?.role} className={fieldClass} required maxLength={70} /></Field>
+            <DetailsFields fields={employeeFields} details={selectedEmployee?.details} expanded={Boolean(selectedEmployee)} />
             <div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => show()}>Cancel</button><button className={primary} disabled={busy}>{busy ? "Saving…" : "Save record"}</button></div>
           </form>
         </Dialog>
