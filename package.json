@@ -1,0 +1,40 @@
+{
+  "name": "xyric-sphere",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.13.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "workspaces": [
+    "server/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "next dev --hostname 127.0.0.1 --port 3100",
+    "dev:api": "npm run dev --workspace @xyric-sphere/api",
+    "build:web": "next build",
+    "build:api": "tsc -b packages/db server/api",
+    "typecheck": "tsc --noEmit && tsc -b packages/db server/api",
+    "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
+    "test": "node --import tsx --test server/api/test/*.test.ts"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "lucide-react": "^1.56.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@tailwindcss/postcss": "^4.3.3",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~5.9.3",
+    "tsx": "^4.20.6",
+    "drizzle-kit": "^0.31.11"
+  }
+}
