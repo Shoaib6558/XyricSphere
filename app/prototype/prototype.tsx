@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
+  ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
   Check, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Menu, Package, PanelLeftOpen, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -187,6 +187,7 @@ export function Prototype() {
   const [filter, setFilter] = useState("all");
   const [inventoryCategory, setInventoryCategory] = useState("");
   const [selectedReport, setSelectedReport] = useState<Report>();
+  const [reportPreviewOpen, setReportPreviewOpen] = useState(false);
   const [reportMenuOpen, setReportMenuOpen] = useState(false);
   const [compactReports, setCompactReports] = useState(false);
   const [reportEmployee, setReportEmployee] = useState("");
@@ -234,6 +235,7 @@ export function Prototype() {
 
   function navigate(next: View, inventoryFilter = "all", category = "") {
     setOverlay(undefined);
+    setReportPreviewOpen(false);
     if (next === "reports" && view === "reports") {
       setReportMenuOpen(true);
       return;
@@ -250,11 +252,25 @@ export function Prototype() {
     main.current?.focus();
   }
 
-  function openReport(report: Report, employee = "") {
-    navigate("reports");
+  function revealReport(report: Report, employee: string) {
     setSelectedReport(report);
     setReportEmployee(employee);
-    setReportMenuOpen(!compactReports);
+    setReportPreviewOpen(true);
+    setReportMenuOpen(false);
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => main.current?.focus());
+  }
+
+  function openReport(report: Report, employee = "") {
+    navigate("reports");
+    revealReport(report, employee);
+  }
+
+  function backToReports() {
+    setReportPreviewOpen(false);
+    setReportMenuOpen(true);
+    window.scrollTo({ top: 0 });
+    if (!compactReports) requestAnimationFrame(() => main.current?.focus());
   }
 
   function closeReportMenu() {
@@ -263,15 +279,7 @@ export function Prototype() {
   }
 
   function chooseReport(report: Report) {
-    if (report !== selectedReport) {
-      setSelectedReport(report);
-      setReportEmployee("");
-    }
-    if (compactReports) {
-      setReportMenuOpen(false);
-      requestAnimationFrame(() => main.current?.focus());
-    }
-    window.scrollTo({ top: 0 });
+    revealReport(report, report === selectedReport ? reportEmployee : "");
   }
 
   function openSearchTarget(target: SearchTarget) {
@@ -418,6 +426,7 @@ export function Prototype() {
     else show({ type: "new" });
   }
 
+  const preview = view === "reports" && reportPreviewOpen && selectedReport !== undefined;
   const [title, summary] = pageCopy[view];
   const navLabel = navigationItems.find((item) => item.view === view)?.label ?? "Activity";
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
@@ -444,18 +453,25 @@ export function Prototype() {
   const displayError = error ? <p role="alert" className="mb-4 rounded-lg bg-danger-bg px-4 py-2.5 text-sm text-danger">{error}</p> : null;
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
+    <div className={preview ? "min-h-dvh" : "min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]"}>
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-surface focus:p-3">Skip to content</a>
-      <aside data-no-print className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
+      {!preview && <aside data-no-print className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
         <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand /></div>
         <div className="flex-1 px-3 py-5"><Navigation view={view} onNavigate={navigate} /></div>
         <div className="mx-3 mb-4 flex items-center gap-2.5 rounded-lg border border-sidebar-active bg-navy px-3 py-3">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-xs font-bold text-white">XS</span>
           <div><p className="text-xs font-semibold">Demo workspace</p><p className="mt-1 text-[11px] text-sidebar-text">HR &amp; Administration</p></div>
         </div>
-      </aside>
+      </aside>}
       <div className="min-w-0">
-        <header data-no-print className="sticky top-0 z-20 flex min-h-[65px] items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-7">
+        {preview ? (
+          <header data-no-print className="sticky top-0 z-20 flex min-h-[65px] items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-8">
+            <button type="button" onClick={backToReports} className={secondary}>
+              <ArrowLeft className="size-4 shrink-0" aria-hidden="true" /> Back to report list
+            </button>
+            <span className="text-sm font-extrabold tracking-tight text-muted">XyricSphere</span>
+          </header>
+        ) : <header data-no-print className="sticky top-0 z-20 flex min-h-[65px] items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-7">
           <div className="flex min-w-0 items-center gap-2.5">
             <button type="button" className="rounded-md p-2 text-muted hover:bg-canvas lg:hidden" aria-label="Open navigation" onClick={() => show({ type: "navigation" })}>
               <Menu className="size-5" />
@@ -482,14 +498,15 @@ export function Prototype() {
               {lowStockCount > 0 && <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-brand" />}
             </button>
           </div>
-        </header>
+        </header>}
 
-        <div className={view === "reports" && reportMenuOpen ? "lg:grid lg:grid-cols-[15.25rem_minmax(0,1fr)]" : undefined}>
-          {view === "reports" && reportMenuOpen && !compactReports && (
+        <div className={!preview && view === "reports" && reportMenuOpen ? "lg:grid lg:grid-cols-[15.25rem_minmax(0,1fr)]" : undefined}>
+          {!preview && view === "reports" && reportMenuOpen && !compactReports && (
             <ReportSidebar current={selectedReport} onSelect={chooseReport} onClose={closeReportMenu} />
           )}
-          <main id="workspace-main" ref={main} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[96rem] px-4 pt-6 pb-10 outline-none sm:px-6 lg:px-7 lg:pt-7">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <main id="workspace-main" ref={main} tabIndex={-1} aria-labelledby={preview ? "report-title" : undefined}
+            className={"mx-auto w-full min-w-0 px-4 pt-6 pb-10 outline-none sm:px-6 lg:pt-7 " + (preview ? "lg:px-8" : "max-w-[96rem] lg:px-7")}>
+            {!preview && <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h1 className="text-[1.85rem] leading-[1.12] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">{title}</h1>
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium text-muted">{summary}</p>
@@ -508,7 +525,7 @@ export function Prototype() {
                   <button type="button" onClick={openPrimary} disabled={!workspace} className={primary}><Plus className="size-4" aria-hidden="true" />{primaryLabel}</button>
                 )}
               </div>
-            </div>
+            </div>}
 
             {!overlay && displayError}
             {!workspace && !error && <div className={card}><Empty>Loading workspace…</Empty></div>}
@@ -533,9 +550,12 @@ export function Prototype() {
               <SubcategoryDirectory workspace={workspace} openInventory={openCategoryInventory} />
             )}
             {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
-            {workspace && view === "reports" && (selectedReport ? (
-              <Reports key={selectedReport + ":" + reportEmployee} workspace={workspace} report={selectedReport} initialEmployee={reportEmployee} />
-            ) : (
+            {workspace && view === "reports" && selectedReport && (
+              <div hidden={!preview}>
+                <Reports key={selectedReport + ":" + reportEmployee} workspace={workspace} report={selectedReport} initialEmployee={reportEmployee} />
+              </div>
+            )}
+            {workspace && view === "reports" && !preview && (
               <section className={card + " grid justify-items-center gap-2 px-4 py-16 text-center sm:px-6"}>
                 <span className="grid size-11 place-items-center rounded-xl bg-tint text-brand">
                   <ChartNoAxesColumnIncreasing aria-hidden="true" className="size-5" />
@@ -543,8 +563,8 @@ export function Prototype() {
                 <h2 className="mt-1 text-lg font-bold">Select a report to preview</h2>
                 <p className="text-sm text-muted">Choose a report type from the report list.</p>
               </section>
-            ))}
-            <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>
+            )}
+            {!preview && <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>}
           </main>
         </div>
       </div>

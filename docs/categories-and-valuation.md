@@ -16,13 +16,13 @@ Each currency has a separate total. Units without a usable price and currency ar
 
 ## Run reports
 
-Open **Reports** in the main sidebar, then select a report from the secondary list to preview it. On narrow screens, the report list opens as a drawer and closes when you choose a report. Use **Browse reports** to reopen it.
+Open **Reports** in the main sidebar and select a report from the secondary list. The selected report opens across the workspace. Use **Back to report list** to choose another report. On narrow screens, the list opens as a drawer.
 
 - **Inventory value and quantity** gives quantities, cost source, and value by item.
 - **Value by main category** and **Value by subcategory** group quantity and value by category and currency.
 - **Quantity by category and subcategory** breaks units down by stock status.
 - **Employee inventory value** lists outstanding allocations and estimated value. Open an employee and choose **View employee value report** to run it for that employee.
 
-Use relevant category, subcategory, employee, department, tracking type, and currency filters. The CSV, Excel, and printable PDF actions use the same rows shown in the report.
+Use **As of date** for a stock snapshot based on saved opening balances and posted movements through that date. For activity and employee reports, choose a date range or one of the shortcuts. The end date also controls outstanding quantities in allocation reports. Filter by the fields relevant to the report, including category, subcategory, employee, department, tracking type, storage location, status, currency, or supplier. The CSV, Excel, and printable PDF actions use the same rows shown in the report.
 
 The [shared workspace](shared-workspace.md) also supports main categories and subcategories, catalogue prices, receipt costs, and CSV export of quantity and value by category and currency. Employee allocations currently use the browser prototype.

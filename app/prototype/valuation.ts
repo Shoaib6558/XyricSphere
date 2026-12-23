@@ -38,18 +38,33 @@ export function inventoryValuation(workspace: Workspace): ValuationRow[] {
   });
 }
 
+export function reportStockState(item: Item, stock: ValuationRow["stock"]) {
+  const low = item.minimum > 0 && stock.available <= item.minimum;
+  const label = item.archived ? "Archived" : low ? "Low stock" : stock.available > 0 ? "Available" : "Unavailable";
+  const statuses = [label];
+  if (stock.assigned > 0) statuses.push("Assigned");
+  if (stock.damaged > 0) statuses.push("Damaged");
+  if (stock.repair > 0) statuses.push("Under repair");
+  return { label, statuses, low };
+}
+
 export function quantityValue(cost: UnitCost, quantity: number) {
   return cost.minor * BigInt(quantity);
 }
 
+function decimalAmount(minor: bigint, group = false) {
+  const magnitude = minor < 0n ? -minor : minor;
+  const whole = group ? new Intl.NumberFormat("en").format(magnitude / 100n) : (magnitude / 100n).toString();
+  return (minor < 0n ? "-" : "") + whole + "." + (magnitude % 100n).toString().padStart(2, "0");
+}
+
 export function moneyLabel(minor: bigint, currency: string) {
-  return currency + " " + new Intl.NumberFormat("en").format(minor / 100n) + "." + (minor % 100n).toString().padStart(2, "0");
+  return currency + " " + decimalAmount(minor, true);
 }
 
 export function reportAmount(minor: bigint) {
-  return minor <= BigInt(Number.MAX_SAFE_INTEGER)
-    ? Number(minor) / 100
-    : (minor / 100n).toString() + "." + (minor % 100n).toString().padStart(2, "0");
+  const safeLimit = BigInt(Number.MAX_SAFE_INTEGER);
+  return minor >= -safeLimit && minor <= safeLimit ? Number(minor) / 100 : decimalAmount(minor);
 }
 
 export function valueSummary(rows: ValuationRow[]) {

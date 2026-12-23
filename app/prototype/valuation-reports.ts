@@ -2,10 +2,10 @@ import type { ValuationReport } from "./report-types";
 import { categoryPath, matchesCategory } from "./categories";
 import { matchesQuery } from "./search";
 import { openQuantity, type Workspace } from "./model";
-import { inventoryValuation, quantityValue, reportAmount, type UnitCost } from "./valuation";
+import { inventoryValuation, quantityValue, reportAmount, reportStockState, type UnitCost } from "./valuation";
 import type { ReportValue } from "./workbooks";
 
-type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; kind: string; currency: string };
+type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; kind: string; currency: string; location?: string; status?: string };
 export type ValuationReportData = {
   headings: string[];
   rows: ReportValue[][];
@@ -13,10 +13,12 @@ export type ValuationReportData = {
 };
 
 export function valueReportData(workspace: Workspace, report: ValuationReport, filter: Filters, search = ""): ValuationReportData {
-  const inventory = inventoryValuation(workspace).filter(({ item, cost }) => {
+  const inventory = inventoryValuation(workspace).filter(({ item, stock, cost }) => {
     if (!matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory)) return false;
     if (filter.item && filter.item !== item.id) return false;
     if (filter.kind && filter.kind !== item.kind) return false;
+    if (filter.location && filter.location !== item.location) return false;
+    if (report !== "employeeValue" && filter.status && !reportStockState(item, stock).statuses.includes(filter.status)) return false;
     return !filter.currency || (filter.currency === "unpriced" ? !cost : cost?.currency === filter.currency);
   });
 

@@ -4,17 +4,24 @@ import { categoryLabel, matchesCategory } from "./categories";
 import { FilterToolbar, SearchField } from "./filter-controls";
 import { matchesQuery } from "./search";
 import { CategoryFields } from "./category-fields";
-import { inventoryValuation, moneyLabel, valueSummary } from "./valuation";
+import { inventoryValuation, moneyLabel, reportStockState, valueSummary } from "./valuation";
 import { valueReportData, type ValuationReportData } from "./valuation-reports";
 import { reports, valuationReports, type Report, type ValuationReport } from "./report-types";
-import { actions, balances, maintenanceStatus, mostRecent, openQuantity, type Entry, type Workspace } from "./model";
+import { reportDatePresets, reportWorkspaceThrough } from "./report-period";
+import { actions, balances, formatDate, maintenanceStatus, mostRecent, openQuantity, type Entry, type Workspace } from "./model";
 import { card, Empty, Field, fieldClass, secondary } from "./ui";
 import { downloadCsv, downloadWorkbook, printDocument, type ReportValue } from "./workbooks";
 
-type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; status: string; kind: string; currency: string };
-const initial: Filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", status: "", kind: "", currency: "" };
+type Filters = {
+  asOf: string; from: string; to: string; employee: string; department: string; category: string; subcategory: string;
+  item: string; status: string; kind: string; currency: string; location: string; supplier: string;
+};
+const initial: Filters = { asOf: "", from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "",
+  status: "", kind: "", currency: "", location: "", supplier: "" };
 const stockReports: Report[] = ["balances", "register", "available", "low", "damaged"];
 const allocationReports: Report[] = ["allocated", "departments", "clearance"];
+const peopleReports: Report[] = [...allocationReports, "employeeValue", "missing", "consumption", "history"];
+const inventoryStatuses = ["Available", "Low stock", "Assigned", "Damaged", "Under repair", "Archived", "Unavailable"];
 const reportStatuses = ["Available", "Low stock", "Assigned", "Returned", "Damaged", "Under repair", "Missing", "Lost", "Archived", "Reported", "Under inspection", "Repaired", "Unrepairable", "Posted", "Unavailable", "Outstanding"];
 
 const numberColumns = /^(units|available|assigned|damaged|maintenance|total|stock value|unit cost|quantity|in maintenance|employees with equipment)\b/i;
@@ -50,13 +57,12 @@ function reportData(workspace: Workspace, report: Report, filter: Filters, searc
   if (isStock) {
     const rows = workspace.items.flatMap((item) => {
       if (!matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory) || (filter.item && item.id !== filter.item)) return [];
+      if ((filter.kind && item.kind !== filter.kind) || (filter.location && item.location !== filter.location)) return [];
       const stock = balances(item, workspace.entries);
-      const low = item.minimum > 0 && stock.available <= item.minimum;
+      const { label: status, statuses, low } = reportStockState(item, stock);
       if (report === "available" && (item.archived || stock.available <= 0)) return [];
       if (report === "low" && (item.archived || !low)) return [];
       if (report === "damaged" && stock.damaged < 1) return [];
-      const status = item.archived ? "Archived" : low ? "Low stock" : stock.available > 0 ? "Available" : "Unavailable";
-      const statuses = [status, ...(stock.assigned > 0 ? ["Assigned"] : []), ...(stock.damaged > 0 ? ["Damaged"] : []), ...(stock.repair > 0 ? ["Under repair"] : [])];
       if (filter.status && !statuses.includes(filter.status)) return [];
       if (report === "register") {
         return [[item.id, item.name, categoryLabel(workspace.categories, item.categoryId), item.kind, item.serial,
@@ -79,6 +85,8 @@ function reportData(workspace: Workspace, report: Report, filter: Filters, searc
     if ((filter.from && entry.date < filter.from) || (filter.to && entry.date > filter.to)
       || (filter.employee && filter.employee !== entry.employeeId) || (filter.department && department !== filter.department)
       || ((filter.category || filter.subcategory) && (!item || !matchesCategory(workspace.categories, item.categoryId, filter.category, filter.subcategory))) || (filter.item && filter.item !== entry.itemId)) return [];
+    if ((filter.kind && filter.kind !== item?.kind) || (filter.location && filter.location !== item?.location)
+      || (filter.supplier && filter.supplier !== entry.details?.fields.supplier)) return [];
     const status = report === "clearance" ? "Outstanding" : state(entry, workspace.entries);
     if (filter.status && filter.status !== status) return [];
     if (isAllocation && entry.action !== "assign") return [];
@@ -126,10 +134,17 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
   const isValue = Object.hasOwn(valuationReports, report);
   const isStock = stockReports.includes(report) || (isValue && report !== "employeeValue");
   const isActivity = report === "activity";
-  const { headings, rows: reportRows, summary } = reportData(workspace, report, filter, search);
+  const cutoff = isStock ? filter.asOf : filter.to;
+  const scoped = reportWorkspaceThrough(workspace, cutoff);
+  const { headings, rows: reportRows, summary } = reportData(scoped, report, filter, search);
   const rows = isValue ? reportRows : reportRows.filter((row) => matchesQuery(search, ...row));
   const filterCount = Object.values(filter).filter(Boolean).length;
-  const currencies = isValue && report !== "categoryQuantity" ? [...valueSummary(inventoryValuation(workspace)).totals.keys()].sort() : [];
+  const currencies = isValue && report !== "categoryQuantity"
+    ? [...new Set([...valueSummary(inventoryValuation(scoped)).totals.keys(), ...(filter.currency && filter.currency !== "unpriced" ? [filter.currency] : [])])].sort() : [];
+  const locations = [...new Set(workspace.items.map((item) => item.location).filter(Boolean))].sort();
+  const suppliers = [...new Set(workspace.entries.flatMap((entry) => entry.action === "inward" && entry.details?.fields.supplier ? [entry.details.fields.supplier] : []))].sort();
+  const datePresets = reportDatePresets();
+  const selectedPreset = datePresets.find((preset) => preset.from === filter.from && preset.to === filter.to);
   const departments = [...new Set([...workspace.employees.map((employee) => employee.department), ...workspace.entries.flatMap((entry) => entry.department ? [entry.department] : [])])].sort();
   const fileName = "xyric-sphere-" + report;
   function update(key: keyof Filters, value: string) {
@@ -147,7 +162,14 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
     <section className={card} aria-labelledby="report-title">
       <div className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
         <div>
-          <h2 id="report-title" className="text-lg font-extrabold tracking-[-0.025em]">{reports[report]}</h2>
+          <h1 id="report-title" className="text-[1.8rem] leading-tight font-extrabold tracking-[-0.045em] sm:text-[2.25rem]">{reports[report]}</h1>
+          <p className="mt-1.5 text-sm font-medium text-muted">
+            {isStock ? (filter.asOf ? "Stock as of " + formatDate(filter.asOf) : "Current stock snapshot")
+              : filter.from && filter.to ? formatDate(filter.from) + " – " + formatDate(filter.to)
+              : filter.from ? "From " + formatDate(filter.from)
+              : filter.to ? "Through " + formatDate(filter.to)
+              : "All recorded dates"}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={secondary} onClick={() => downloadCsv(fileName, headings, rows)}><Download className="size-4" /> Export CSV</button>
@@ -165,11 +187,22 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
           </button>}
           onReset={search.trim() || filterCount ? () => { setSearch(""); setFilter(initial); } : undefined}
           filters={filtersOpen ? <>
-        {!isStock && <>
+        {isStock ? (
+          <Field label="As of date"><input type="date" className={fieldClass} value={filter.asOf} onChange={(event) => update("asOf", event.target.value)} /></Field>
+        ) : <>
+          <Field label="Date range">
+            <select className={fieldClass} value={selectedPreset?.name ?? ""} onChange={(event) => {
+              const range = datePresets.find((preset) => preset.name === event.target.value);
+              setFilter((current) => ({ ...current, from: range?.from ?? "", to: range?.to ?? "" }));
+            }}>
+              <option value="">Custom dates or all dates</option>
+              {datePresets.map((preset) => <option key={preset.name}>{preset.name}</option>)}
+            </select>
+          </Field>
           <Field label="From date"><input type="date" className={fieldClass} value={filter.from} max={filter.to || undefined} onChange={(event) => update("from", event.target.value)} /></Field>
           <Field label="To date"><input type="date" className={fieldClass} value={filter.to} min={filter.from || undefined} onChange={(event) => update("to", event.target.value)} /></Field>
         </>}
-        {!isStock && !isActivity && <>
+        {peopleReports.includes(report) && <>
           <Field label="Employee"><select className={fieldClass} value={filter.employee} onChange={(event) => update("employee", event.target.value)}>
             <option value="">All employees</option>{workspace.employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
           </select></Field>
@@ -183,16 +216,21 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
           <Field label="Inventory item"><select className={fieldClass} value={filter.item} onChange={(event) => update("item", event.target.value)}>
             <option value="">All items</option>{workspace.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
-          {!isValue ? <Field label="Status"><select className={fieldClass} value={filter.status} onChange={(event) => update("status", event.target.value)}>
-            <option value="">All statuses</option>{reportStatuses.map((status) => <option key={status}>{status}</option>)}
-          </select></Field> : <>
-            <Field label="Tracking type"><select className={fieldClass} value={filter.kind} onChange={(event) => update("kind", event.target.value)}>
-              <option value="">All types</option><option>Fixed asset</option><option>Consumable</option>
-            </select></Field>
-            {report !== "categoryQuantity" && <Field label="Currency"><select className={fieldClass} value={filter.currency} onChange={(event) => update("currency", event.target.value)}>
-              <option value="">All currencies</option><option value="unpriced">Unpriced</option>{currencies.map((currency) => <option key={currency}>{currency}</option>)}
-            </select></Field>}
-          </>}
+          <Field label="Tracking type"><select className={fieldClass} value={filter.kind} onChange={(event) => update("kind", event.target.value)}>
+            <option value="">All types</option><option>Fixed asset</option><option>Consumable</option>
+          </select></Field>
+          <Field label="Storage location"><select className={fieldClass} value={filter.location} onChange={(event) => update("location", event.target.value)}>
+            <option value="">All locations</option>{locations.map((location) => <option key={location}>{location}</option>)}
+          </select></Field>
+          {report !== "employeeValue" && <Field label="Status"><select className={fieldClass} value={filter.status} onChange={(event) => update("status", event.target.value)}>
+            <option value="">All statuses</option>{(isStock ? inventoryStatuses : reportStatuses).map((status) => <option key={status}>{status}</option>)}
+          </select></Field>}
+          {report === "purchases" && <Field label="Supplier"><select className={fieldClass} value={filter.supplier} onChange={(event) => update("supplier", event.target.value)}>
+            <option value="">All suppliers</option>{suppliers.map((supplier) => <option key={supplier}>{supplier}</option>)}
+          </select></Field>}
+          {isValue && report !== "categoryQuantity" && <Field label="Currency"><select className={fieldClass} value={filter.currency} onChange={(event) => update("currency", event.target.value)}>
+            <option value="">All currencies</option><option value="unpriced">Unpriced</option>{currencies.map((currency) => <option key={currency}>{currency}</option>)}
+          </select></Field>}
         </>}
           </> : undefined}
         />
