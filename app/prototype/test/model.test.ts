@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachPhotos, balances, dateKey, openQuantity, postEntry, type EntryInput } from "../model";
+import { attachPhotos, balances, dateKey, editEntryDetails, openQuantity, postEntry, type EntryInput } from "../model";
+import { entryFields, readRecordDetails } from "../details";
 import { sampleWorkspace } from "../seed";
 
 function input(action: EntryInput["action"], overrides: Partial<EntryInput> = {}): EntryInput {
@@ -47,4 +48,45 @@ test("photos attached later do not post another stock movement", () => {
 test("consumables cannot be issued above available stock", () => {
   const workspace = sampleWorkspace();
   assert.throws(() => postEntry(workspace, input("issue", { itemId: "ITM-007", quantity: 100000 })), /are available/);
+});
+
+
+
+test("editing supporting details preserves the original posting and its photos", () => {
+  const workspace = sampleWorkspace();
+  const photo = { id: "existing", file: new File(["fixture"], "invoice.png", { type: "image/png" }) };
+  const posted = postEntry(workspace, input("inward", {
+    itemId: "ITM-007", quantity: 7, notes: "Original note", photos: [photo],
+  }));
+  const receipt = posted.entries.at(-1)!;
+  const originalBalance = balances(posted.items[6], posted.entries);
+  const details = { fields: { invoice: "INV-100", supplier: "Test supplier" }, custom: [{ label: "Shelf", value: "B-20" }] };
+  const requested = { details, reference: "PO-TEST", notes: "Updated note", quantity: 999, date: "1999-01-01" };
+  const edited = editEntryDetails(posted, receipt.id, requested);
+  assert.deepEqual(edited.entries.at(-1), { ...receipt, details, reference: "PO-TEST", notes: "Updated note" });
+  assert.deepEqual(balances(edited.items[6], edited.entries), originalBalance);
+  assert.equal(edited.entries.length, posted.entries.length);
+});
+
+test("custom details accept extra information and reject duplicate names", () => {
+  const form = new FormData();
+  form.set("detail-unitCost", "18.25");
+  form.set("detail-currency", "pkr");
+  form.append("customLabel", " Bin ");
+  form.append("customValue", " F-02 ");
+  assert.deepEqual(readRecordDetails(form, entryFields.inward), {
+    fields: { unitCost: "18.25", currency: "PKR" },
+    custom: [{ label: "Bin", value: "F-02" }],
+  });
+  form.append("customLabel", "bin");
+  form.append("customValue", "B-10");
+  assert.throws(() => readRecordDetails(form, entryFields.inward), /distinct name/);
+});
+
+test("returns and expected return dates cannot precede their assignment", () => {
+  const workspace = sampleWorkspace();
+  assert.throws(() => postEntry(workspace, input("return", { assignmentId: "ASN-001", date: "2000-01-01" })), /on or after/);
+  assert.throws(() => editEntryDetails(workspace, "ASN-001", {
+    notes: "", reference: "", details: { fields: { expectedReturn: "2000-01-01" }, custom: [] },
+  }), /on or after/);
 });

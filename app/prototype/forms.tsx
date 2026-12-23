@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
+import { entryFields, itemFields } from "./details";
+import { DetailsFields } from "./record-details";
 import {
   actions, balances, conditions, dateKey, nextCode, openQuantity,
-  type Action, type Condition, type EntryInput, type Item, type ItemInput, type Kind, type Photo, type Workspace,
+  type Action, type Condition, type Entry, type EntryInput, type Item, type ItemInput, type Kind, type Photo, type Workspace,
 } from "./model";
 import { Badge, Field, fieldClass, PhotoPicker, primary, secondary } from "./ui";
 
@@ -19,7 +21,7 @@ function FormActions({ text, busy, onClose }: { text: string; busy: boolean; onC
 }
 
 export function ItemForm({ workspace, item, busy, onSave, onClose }: {
-  workspace: Workspace; item?: Item; busy: boolean; onSave: (input: ItemInput) => void; onClose: () => void;
+  workspace: Workspace; item?: Item; busy: boolean; onSave: (input: ItemInput, data: FormData) => void; onClose: () => void;
 }) {
   const [kind, setKind] = useState<Kind>(item?.kind ?? "Fixed asset");
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -37,7 +39,7 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
       minimum: Number(value(data, "minimum")),
       location: value(data, "location"),
       photos,
-    });
+    }, data);
   }
 
   return (
@@ -77,6 +79,7 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
           <input type="number" name="minimum" defaultValue={item?.minimum ?? 0} min="0" max="100000" className={fieldClass} required />
         </Field>
       </fieldset>
+      <DetailsFields fields={itemFields} details={item?.details} />
       <PhotoPicker photos={photos} onChange={setPhotos} existing={item?.photos.length} busy={busy} />
       <FormActions text={item ? "Save changes" : "Add inventory item"} busy={busy} onClose={onClose} />
     </form>
@@ -84,7 +87,7 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
 }
 
 export function EntryForm({ workspace, action, initialItem, busy, onSave, onClose }: {
-  workspace: Workspace; action: Action; initialItem?: string; busy: boolean; onSave: (entry: EntryInput) => void; onClose: () => void;
+  workspace: Workspace; action: Action; initialItem?: string; busy: boolean; onSave: (entry: EntryInput, data: FormData) => void; onClose: () => void;
 }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selection, setSelection] = useState(initialItem ?? "");
@@ -111,7 +114,7 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
       condition: (value(data, "condition") || "Good") as Condition,
       reference: value(data, "reference"),
       notes: value(data, "notes"),
-    });
+    }, data);
   }
 
   return (
@@ -161,8 +164,30 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
       </fieldset>
       {selectedAssignment && <div><Badge>Remaining: {openQuantity(selectedAssignment, workspace.entries)}</Badge></div>}
       {selectedItem && action !== "inward" && <div><Badge>Available: {balances(selectedItem, workspace.entries).available}</Badge></div>}
+      <DetailsFields fields={entryFields[action]} />
       <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
       <FormActions text={"Post " + actions[action].name.toLowerCase()} busy={busy} onClose={onClose} />
+    </form>
+  );
+}
+
+
+export function EntryDetailsForm({ entry, busy, onSave, onClose }: {
+  entry: Entry; busy: boolean; onSave: (data: FormData) => void; onClose: () => void;
+}) {
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); onSave(new FormData(event.currentTarget)); }} className="grid gap-5">
+      <p className="rounded-lg bg-tint p-3 text-sm text-muted">Stock quantities, posting date, and the linked item stay fixed. Use this form to update supporting information.</p>
+      <fieldset disabled={busy} className="grid gap-4">
+        {entry.action === "inward" && (
+          <Field label="Purchase reference"><input name="reference" defaultValue={entry.reference} className={fieldClass} maxLength={70} /></Field>
+        )}
+        <Field label="Notes">
+          <textarea name="notes" defaultValue={entry.notes} className={fieldClass + " resize-y"} rows={2} maxLength={500} />
+        </Field>
+        <DetailsFields fields={entryFields[entry.action]} details={entry.details} expanded />
+      </fieldset>
+      <FormActions text="Save details" busy={busy} onClose={onClose} />
     </form>
   );
 }

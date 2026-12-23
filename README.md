@@ -18,4 +18,5 @@ The Next.js app currently runs an interactive prototype with sample inventory, e
 | [Project brief](PROJECT-BRIEF.md) | Business requirements, roles, and inventory workflows |
 | [Roadmap](ROADMAP.md) | Delivery phases, acceptance criteria, and current status |
 | [Photo attachments](docs/photo-attachments.md) | Planned Add Photo behavior and acceptance tests |
+| [Prototype audit](docs/prototype-audit.md) | Available record details and gaps against the brief |
 | [Operations runbook](docs/operations.md) | Build, deployment handoff, migration, and troubleshooting |

@@ -55,7 +55,7 @@ export function InventoryList({ workspace, search, onSearch, filter, onFilter, o
     const low = item.minimum > 0 && stock.available <= item.minimum;
     if (filter === "low" && !low) return [];
     if (filter !== "all" && filter !== "low" && category !== filter) return [];
-    if (!matches(search, item.name, item.id, item.serial, category, item.location)) return [];
+    if (!matches(search, item.name, item.id, item.serial, category, item.location, item.details?.fields.sku ?? "", item.details?.fields.brand ?? "", item.details?.fields.supplier ?? "")) return [];
     return [{ item, stock, category, low }];
   });
 
@@ -100,7 +100,7 @@ export function EntryList({ workspace, action, search, onSearch, openEntry }: {
     const item = workspace.items.find((record) => record.id === entry.itemId);
     const employee = workspace.employees.find((record) => record.id === entry.employeeId);
     const itemName = item?.name ?? entry.itemId;
-    if ((action && action !== entry.action) || !matches(search, itemName, entry.id, employee?.name ?? "", actions[entry.action].name)) return [];
+    if ((action && action !== entry.action) || !matches(search, itemName, entry.id, employee?.name ?? "", actions[entry.action].name, entry.reference, entry.details?.fields.invoice ?? "", entry.details?.fields.supplier ?? "")) return [];
     return [{ entry, itemName, employee }];
   });
 

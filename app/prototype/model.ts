@@ -1,3 +1,5 @@
+import type { RecordDetails } from "./details";
+
 export const actions = {
   inward: { name: "Stock receipt", title: "Stock inward", prefix: "RCV", verb: "Received" },
   assign: { name: "Asset assignment", title: "Assignments", prefix: "ASN", verb: "Assigned" },
@@ -11,7 +13,7 @@ export type Kind = "Fixed asset" | "Consumable";
 export type Condition = "Good" | "Damaged" | "Under repair" | "Missing" | "Lost";
 export type Photo = { id: string; file: File };
 export type Category = { id: string; name: string };
-export type Employee = { id: string; name: string; department: string; role: string };
+export type Employee = { id: string; name: string; department: string; role: string; details?: RecordDetails };
 export type Item = {
   id: string;
   name: string;
@@ -21,6 +23,7 @@ export type Item = {
   opening: number;
   minimum: number;
   location: string;
+  details?: RecordDetails;
   photos: Photo[];
 };
 export type Entry = {
@@ -35,11 +38,13 @@ export type Entry = {
   reference: string;
   notes: string;
   completed: boolean;
+  completedAt?: string;
+  details?: RecordDetails;
   photos: Photo[];
 };
 export type Workspace = { items: Item[]; entries: Entry[]; employees: Employee[]; categories: Category[] };
 export type ItemInput = Omit<Item, "id">;
-export type EntryInput = Omit<Entry, "id" | "completed">;
+export type EntryInput = Omit<Entry, "id" | "completed" | "completedAt">;
 
 export const conditions: Condition[] = ["Good", "Damaged", "Under repair", "Missing", "Lost"];
 export const numberFormat = new Intl.NumberFormat("en");
@@ -154,6 +159,10 @@ export function postEntry(workspace: Workspace, input: EntryInput): Workspace {
   if (action === "return" && (!assignment || quantity > openQuantity(assignment, workspace.entries))) {
     throw new Error("Choose an open assignment and use its remaining quantity.");
   }
+  if (action === "return" && assignment && date < assignment.date) {
+    throw new Error("The return date must be on or after the assignment date.");
+  }
+  checkExpectedReturn(action, date, input.details);
   if (!item) throw new Error("Choose an inventory item.");
   if ((action === "assign" || action === "issue") && !workspace.employees.some((employee) => employee.id === employeeId)) {
     throw new Error("Choose an employee.");
@@ -179,6 +188,32 @@ export function postEntry(workspace: Workspace, input: EntryInput): Workspace {
     completed: false,
   };
   return { ...workspace, entries: [...workspace.entries, entry] };
+}
+
+function checkExpectedReturn(action: Action, date: string, details?: RecordDetails) {
+  const expectedReturn = details?.fields.expectedReturn;
+  if (action === "assign" && expectedReturn && expectedReturn < date) {
+    throw new Error("The expected return date must be on or after the assignment date.");
+  }
+}
+
+export function editEntryDetails(
+  workspace: Workspace,
+  id: string,
+  { details, reference, notes }: Pick<Entry, "details" | "reference" | "notes">,
+): Workspace {
+  const entry = workspace.entries.find((record) => record.id === id);
+  if (!entry) throw new Error("This entry is unavailable.");
+  checkExpectedReturn(entry.action, entry.date, details);
+  return {
+    ...workspace,
+    entries: workspace.entries.map((record) => record.id === id ? {
+      ...record,
+      details,
+      notes: notes.trim(),
+      reference: record.action === "inward" ? reference.trim() : record.reference,
+    } : record),
+  };
 }
 
 export function attachPhotos<T extends { id: string; photos: Photo[] }>(records: T[], id: string, photos: Photo[]) {

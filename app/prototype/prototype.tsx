@@ -6,11 +6,13 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dashboard } from "./dashboard";
-import { EntryForm, ItemForm } from "./forms";
+import { employeeFields, entryFields, itemFields, readRecordDetails } from "./details";
+import { EntryDetailsForm, EntryForm, ItemForm } from "./forms";
+import { DetailsFields, DetailsReadout, DetailsValue, totalCost } from "./record-details";
 import { Directory, EntryList, entryBadge, InventoryList, Reports } from "./lists";
 import {
-  actions, addItem, attachPhotos, balances, formatDate, nextCode, openQuantity, postEntry,
-  type Action, type EntryInput, type ItemInput, type Photo, type Workspace,
+  actions, addItem, attachPhotos, balances, dateKey, editEntryDetails, formatDate, mostRecent, nextCode, openQuantity, postEntry,
+  type Action, type Entry, type EntryInput, type ItemInput, type Photo, type Workspace,
 } from "./model";
 import { updateWorkspace } from "./storage";
 import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
@@ -40,7 +42,7 @@ type Overlay =
   | { type: "new" | "navigation" | "newCategory" | "newEmployee" }
   | { type: "itemForm"; id?: string }
   | { type: "entryForm"; action: Action; item?: string }
-  | { type: "item" | "entry" | "employee"; id: string };
+  | { type: "item" | "entry" | "entryDetails" | "employee" | "editEmployee"; id: string };
 
 const actionIcons = { inward: ArrowDownToLine, assign: ClipboardList, return: RotateCcw, issue: ArrowLeftRight, maintenance: Wrench };
 
@@ -190,19 +192,27 @@ export function Prototype() {
     });
   }
 
-  function saveItem(input: ItemInput, id?: string) {
-    persist((data) => addItem(data, input, id), id ? "Inventory item updated." : "Inventory item added.", (data) => {
+  function saveItem(input: ItemInput, detailData: FormData, id?: string) {
+    persist((data) => addItem(data, { ...input, details: readRecordDetails(detailData, itemFields) }, id), id ? "Inventory item updated." : "Inventory item added.", (data) => {
       setOverlay({ type: "item", id: id ?? data.items.at(-1)!.id });
     });
   }
 
-  function saveEntry(input: EntryInput) {
-    persist((data) => postEntry(data, input), "Entry posted and stock balances updated.", (data) => {
+  function saveEntry(input: EntryInput, detailData: FormData) {
+    persist((data) => postEntry(data, { ...input, details: readRecordDetails(detailData, entryFields[input.action]) }), "Entry posted and stock balances updated.", (data) => {
       setOverlay({ type: "entry", id: data.entries.at(-1)!.id });
     });
   }
 
-  function addDirectoryRecord(event: FormEvent<HTMLFormElement>, employee: boolean) {
+  function saveEntryDetails(entry: Entry, detailData: FormData) {
+    persist((data) => editEntryDetails(data, entry.id, {
+      notes: String(detailData.get("notes") ?? ""),
+      reference: String(detailData.get("reference") ?? ""),
+      details: readRecordDetails(detailData, entryFields[entry.action]),
+    }), "Entry details updated.", () => setOverlay({ type: "entry", id: entry.id }));
+  }
+
+  function addDirectoryRecord(event: FormEvent<HTMLFormElement>, employee: boolean, employeeId?: string) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name") ?? "").trim();
@@ -213,13 +223,20 @@ export function Prototype() {
       if (!name) throw new Error("Enter a name.");
       if (employee) {
         if (!department || !role) throw new Error("Enter the department and designation.");
-        const id = nextCode("EMP", data.employees);
-        return { ...data, employees: [...data.employees, { id, name, department, role }] };
+        const id = employeeId ?? nextCode("EMP", data.employees);
+        const record = { id, name, department, role, details: readRecordDetails(values, employeeFields) };
+        if (employeeId) {
+          if (!data.employees.some((current) => current.id === employeeId)) throw new Error("This employee is unavailable.");
+          return { ...data, employees: data.employees.map((current) => current.id === id ? record : current) };
+        }
+        return { ...data, employees: [...data.employees, record] };
       }
       if (data.categories.some((category) => category.name.toLowerCase() === name.toLowerCase())) throw new Error("This category already exists.");
       const id = nextCode("CAT", data.categories);
       return { ...data, categories: [...data.categories, { id, name }] };
-    }, employee ? "Employee added." : "Category added.", () => setOverlay(undefined));
+    }, employeeId ? "Employee details updated." : employee ? "Employee added." : "Category added.", () => {
+      setOverlay(employeeId ? { type: "employee", id: employeeId } : undefined);
+    });
   }
 
   function openEntry(id: string) {
@@ -240,11 +257,18 @@ export function Prototype() {
     view === "categories" ? "Add category" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
   const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
   const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
-  const selectedEntry = overlay?.type === "entry" ? workspace?.entries.find((entry) => entry.id === overlay.id) : undefined;
-  const selectedEmployee = overlay?.type === "employee" ? workspace?.employees.find((employee) => employee.id === overlay.id) : undefined;
+  const selectedEntry = overlay?.type === "entry" || overlay?.type === "entryDetails"
+    ? workspace?.entries.find((entry) => entry.id === overlay.id) : undefined;
+  const selectedEmployee = overlay?.type === "employee" || overlay?.type === "editEmployee"
+    ? workspace?.employees.find((employee) => employee.id === overlay.id) : undefined;
   const linkedItem = selectedEntry && workspace?.items.find((item) => item.id === selectedEntry.itemId);
   const linkedEmployee = selectedEntry && workspace?.employees.find((employee) => employee.id === selectedEntry.employeeId);
   const itemBalance = selectedItem && workspace ? balances(selectedItem, workspace.entries) : undefined;
+  const latestReturn = selectedEntry?.action === "assign" && workspace
+    ? mostRecent(workspace.entries.filter((entry) => entry.assignmentId === selectedEntry.id))[0] : undefined;
+  const receiptCost = selectedEntry?.action === "inward" && totalCost(
+    selectedEntry.details?.fields.unitCost, selectedEntry.quantity, selectedEntry.details?.fields.currency,
+  );
   const displayError = error ? <p role="alert" className="mb-4 rounded-lg bg-danger-bg px-4 py-2.5 text-sm text-danger">{error}</p> : null;
 
   return (
@@ -342,7 +366,7 @@ export function Prototype() {
       {workspace && overlay?.type === "itemForm" && (
         <Dialog key={"itemForm-" + overlay.id} title={selectedItem ? "Edit inventory item" : "Add inventory item"} onClose={() => show()}>
           {displayError}
-          <ItemForm workspace={workspace} item={selectedItem} busy={busy} onSave={(input) => saveItem(input, overlay.id)} onClose={() => show()} />
+          <ItemForm workspace={workspace} item={selectedItem} busy={busy} onSave={(input, detailData) => saveItem(input, detailData, overlay.id)} onClose={() => show()} />
         </Dialog>
       )}
 
@@ -361,15 +385,27 @@ export function Prototype() {
               <Detail label="Location" value={selectedItem.location} /><Detail label="Available" value={itemBalance.available} />
               <Detail label="Assigned" value={itemBalance.assigned} /><Detail label="Damaged" value={itemBalance.damaged} />
               <Detail label="In maintenance" value={itemBalance.repair} /><Detail label="Serial number" value={selectedItem.serial || "—"} />
+              <Detail label="Total stock" value={itemBalance.total} /><Detail label="Minimum stock" value={selectedItem.minimum} />
+              <Detail label="Category" value={workspace.categories.find((category) => category.id === selectedItem.categoryId)?.name ?? "—"} />
             </dl>
             <div className="flex flex-wrap gap-2">
               <button className={secondary} onClick={() => show({ type: "itemForm", id: selectedItem.id })}>Edit item</button>
               <button className={secondary} onClick={() => show({ type: "entryForm", action: "inward", item: selectedItem.id })}>Receive stock</button>
             </div>
+            <DetailsReadout fields={itemFields} details={selectedItem.details} />
             <AttachmentSection current={selectedItem.photos} busy={busy} onSave={(photos, done) => {
               persist((data) => ({ ...data, items: attachPhotos(data.items, selectedItem.id, photos) }), "Photos saved to " + selectedItem.id + ".", done);
             }} />
           </div>
+        </Dialog>
+      )}
+
+      {overlay?.type === "entryDetails" && selectedEntry && (
+        <Dialog key={selectedEntry.id + "-edit"} title="Edit entry details" description={selectedEntry.id + " · " + actions[selectedEntry.action].name}
+          onClose={() => show({ type: "entry", id: selectedEntry.id })}>
+          {displayError}
+          <EntryDetailsForm entry={selectedEntry} busy={busy} onSave={(detailData) => saveEntryDetails(selectedEntry, detailData)}
+            onClose={() => show({ type: "entry", id: selectedEntry.id })} />
         </Dialog>
       )}
 
@@ -384,14 +420,19 @@ export function Prototype() {
               {linkedEmployee && <Detail label="Employee" value={linkedEmployee.name} />}
               {selectedEntry.reference && <Detail label="Reference" value={selectedEntry.reference} />}
               {selectedEntry.action === "assign" && <Detail label="Outstanding quantity" value={openQuantity(selectedEntry, workspace.entries)} />}
+              {latestReturn && <Detail label="Latest return" value={formatDate(latestReturn.date)} />}
+              {selectedEntry.completedAt && <Detail label="Completed on" value={formatDate(selectedEntry.completedAt)} />}
             </dl>
-            {selectedEntry.notes && <p className="text-sm wrap-break-word text-muted">{selectedEntry.notes}</p>}
+            <DetailsReadout fields={entryFields[selectedEntry.action]} details={selectedEntry.details}
+              extra={receiptCost ? <DetailsValue label="Total cost" value={receiptCost} /> : undefined} />
+            {selectedEntry.notes && <div><h3 className="mb-1 text-sm font-bold">Notes</h3><p className="text-sm whitespace-pre-wrap wrap-break-word text-muted">{selectedEntry.notes}</p></div>}
+            <div><button className={secondary} onClick={() => show({ type: "entryDetails", id: selectedEntry.id })}>Edit details</button></div>
             {selectedEntry.action === "assign" && openQuantity(selectedEntry, workspace.entries) > 0 && (
               <div><button className={secondary} onClick={() => show({ type: "entryForm", action: "return", item: selectedEntry.id })}><RotateCcw className="size-4" /> Record return</button></div>
             )}
             {selectedEntry.action === "maintenance" && !selectedEntry.completed && (
               <div><button disabled={busy} className={secondary} onClick={() => persist((data) => ({
-                ...data, entries: data.entries.map((entry) => entry.id === selectedEntry.id ? { ...entry, completed: true } : entry),
+                ...data, entries: data.entries.map((entry) => entry.id === selectedEntry.id && !entry.completed ? { ...entry, completed: true, completedAt: dateKey() } : entry),
               }), "Maintenance complete. Stock is available.")}>Complete maintenance</button></div>
             )}
             <AttachmentSection current={selectedEntry.photos} busy={busy} onSave={(photos, done) => {
@@ -401,15 +442,16 @@ export function Prototype() {
         </Dialog>
       )}
 
-      {workspace && (overlay?.type === "newEmployee" || overlay?.type === "newCategory") && (
-        <Dialog key={overlay.type} title={overlay.type === "newEmployee" ? "Add employee" : "Add category"} onClose={() => show()}>
+      {workspace && (overlay?.type === "newEmployee" || overlay?.type === "newCategory" || overlay?.type === "editEmployee") && (
+        <Dialog key={overlay.type} title={overlay.type === "editEmployee" ? "Edit employee details" : overlay.type === "newEmployee" ? "Add employee" : "Add category"} onClose={() => show()}>
           {displayError}
-          <form className="grid gap-4" onSubmit={(event) => addDirectoryRecord(event, overlay.type === "newEmployee")}>
-            <Field label="Name"><input autoFocus name="name" className={fieldClass} required maxLength={90} /></Field>
-            {overlay.type === "newEmployee" && (
+          <form className="grid gap-4" onSubmit={(event) => addDirectoryRecord(event, overlay.type !== "newCategory", selectedEmployee?.id)}>
+            <Field label="Name"><input autoFocus name="name" defaultValue={selectedEmployee?.name} className={fieldClass} required maxLength={90} /></Field>
+            {overlay.type !== "newCategory" && (
               <>
-                <Field label="Department"><input name="department" className={fieldClass} required maxLength={70} /></Field>
-                <Field label="Designation"><input name="role" className={fieldClass} required maxLength={70} /></Field>
+                <Field label="Department"><input name="department" defaultValue={selectedEmployee?.department} className={fieldClass} required maxLength={70} /></Field>
+                <Field label="Designation"><input name="role" defaultValue={selectedEmployee?.role} className={fieldClass} required maxLength={70} /></Field>
+                <DetailsFields fields={employeeFields} details={selectedEmployee?.details} expanded={Boolean(selectedEmployee)} />
               </>
             )}
             <div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => show()}>Cancel</button><button className={primary} disabled={busy}>{busy ? "Saving…" : "Save record"}</button></div>
@@ -417,9 +459,13 @@ export function Prototype() {
         </Dialog>
       )}
 
-      {workspace && selectedEmployee && (
+      {workspace && selectedEmployee && overlay?.type === "employee" && (
         <Dialog key={selectedEmployee.id} title={selectedEmployee.name} description={selectedEmployee.id + " · " + selectedEmployee.department} onClose={() => show()}>
-          <p className="mb-4 text-sm text-muted">{selectedEmployee.role}</p>
+          <div className="mb-5 grid gap-3">
+            <p className="text-sm text-muted">{selectedEmployee.role}</p>
+            <DetailsReadout fields={employeeFields} details={selectedEmployee.details} />
+            <div><button className={secondary} onClick={() => show({ type: "editEmployee", id: selectedEmployee.id })}>Edit employee details</button></div>
+          </div>
           <h3 className="text-sm font-bold">Assigned equipment</h3>
           <div className="mt-2 divide-y divide-line">
             {workspace.entries.filter((entry) => entry.action === "assign" && entry.employeeId === selectedEmployee.id && openQuantity(entry, workspace.entries) > 0).map((entry) => (

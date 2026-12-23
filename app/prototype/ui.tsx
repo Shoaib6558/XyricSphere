@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { Camera, ImagePlus, X } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from "react";
 import type { Photo } from "./model";
 
 export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-hover disabled:opacity-50";
@@ -22,8 +22,14 @@ export function Badge({ children, tone = "blue" }: { children: ReactNode; tone?:
   return <span className={"inline-flex items-center whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold " + tones[tone]}>{children}</span>;
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-sm font-medium text-ink">{label}{children}</label>;
+export function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
+  const id = useId();
+  return (
+    <div className="grid gap-1.5 text-sm font-medium text-ink">
+      <label htmlFor={id}>{label}</label>
+      {cloneElement(children, { id })}
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
