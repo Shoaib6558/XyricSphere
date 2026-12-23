@@ -11,7 +11,8 @@ import { liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.j
 import { liveMedia, mediaTypes } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
-import { accountDirectory, Conflict, Forbidden, sessionAccount, type Database, type SessionAccount } from "./live-access.js";
+import { employeeArchive, employeeHistoryQuery, employeeInput, employeeListQuery, employeeMasterKind, employeeUpdate, liveEmployees, masterUpdate } from "./live-employees.js";
+import { accountDirectory, Conflict, Forbidden, RecordUnavailable, sessionAccount, type Database, type SessionAccount } from "./live-access.js";
 import { liveOrganization, locationRecord, namedRecord, roleGrants } from "./live-organization.js";
 
 declare module "express-session" {
@@ -42,6 +43,7 @@ export function createLiveRedis(url: string) {
 export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedis>, config: Config, media?: ReturnType<typeof liveMedia>) {
   const router = express.Router();
   const organization = liveOrganization(db);
+  const employees = liveEmployees(db);
   const catalog = (response: Response) => liveCatalog(db, response.locals.account.organizationId);
   const cookieName = config.secure ? "__Host-xyric.sid" : "xyric.sid";
   const cookie = { httpOnly: true, secure: config.secure, sameSite: "lax" as const, path: "/" };
@@ -114,6 +116,8 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
 
   const canReadInventory = allows("inventory.read");
   const canManageOrganization = allows("organization.manage");
+  const canReadEmployees = allows("employee.read");
+  const canManageEmployees = allows("employee.manage");
   const isAdmin = allows("access.manage");
   router.use(access);
   router.get("/session", (_request, response) => { response.json(response.locals.account); });
@@ -188,10 +192,60 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     const key = z.enum(roles).safeParse(request.params.key);
     const input = roleGrants.safeParse(request.body);
     if (!key.success || !input.success) {
-      problem(response, 400, "Choose valid permissions. Inventory changes require permission to view inventory.");
+      problem(response, 400, "Choose valid permissions. Inventory and employee changes require their corresponding read permissions.");
       return;
     }
     response.json(await organization.changeGrants(response.locals.account, key.data, input.data.permissions));
+  });
+
+  router.get("/employee-masters", canReadEmployees, async (_request, response) => {
+    response.json(await employees.lookups(response.locals.account.organizationId));
+  });
+  router.post("/employee-masters/:kind", canManageEmployees, async (request, response) => {
+    const kind = employeeMasterKind.safeParse(request.params.kind);
+    const input = namedRecord.safeParse(request.body);
+    if (!kind.success || !input.success) { problem(response, 400, "Enter a department or designation name."); return; }
+    response.status(201).json(await employees.saveMaster(response.locals.account, kind.data, input.data));
+  });
+  router.patch("/employee-masters/:kind/:id", canManageEmployees, async (request, response) => {
+    const kind = employeeMasterKind.safeParse(request.params.kind);
+    const id = z.uuid().safeParse(request.params.id);
+    const input = masterUpdate.safeParse(request.body);
+    if (!kind.success || !id.success || !input.success) { problem(response, 400, "Choose a valid department or designation and change."); return; }
+    response.json(await employees.saveMaster(response.locals.account, kind.data, input.data, id.data));
+  });
+  router.get("/employees", canReadEmployees, async (request, response) => {
+    const filters = employeeListQuery.safeParse(request.query);
+    if (!filters.success) { problem(response, 400, "Choose valid employee filters and page."); return; }
+    response.json(await employees.list(response.locals.account.organizationId, filters.data));
+  });
+  router.get("/employees/:id", canReadEmployees, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid employee."); return; }
+    response.json(await employees.get(response.locals.account.organizationId, id.data));
+  });
+  router.get("/employees/:id/history", canReadEmployees, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const query = employeeHistoryQuery.safeParse(request.query);
+    if (!id.success || !query.success) { problem(response, 400, "Choose a valid employee and history page."); return; }
+    response.json(await employees.history(response.locals.account.organizationId, id.data, query.data.page));
+  });
+  router.post("/employees", canManageEmployees, async (request, response) => {
+    const input = employeeInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter a valid employee profile, employment date, and contact details."); return; }
+    response.status(201).json(await employees.create(response.locals.account, input.data));
+  });
+  router.patch("/employees/:id", canManageEmployees, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = employeeUpdate.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Enter a valid employee profile and current revision."); return; }
+    response.json(await employees.update(response.locals.account, id.data, input.data));
+  });
+  router.patch("/employees/:id/archive", canManageEmployees, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = employeeArchive.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose a valid employee and current revision."); return; }
+    response.json(await employees.archive(response.locals.account, id.data, input.data));
   });
 
   router.get("/capabilities", (_request, response) => { response.json({ attachments: Boolean(media) }); });
@@ -231,6 +285,7 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   const onError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
     if (response.headersSent) { next(error); return; }
     if (error instanceof Forbidden) { problem(response, 403, error.message); return; }
+    if (error instanceof RecordUnavailable) { problem(response, 404, error.message); return; }
     if (error instanceof Conflict) { problem(response, 409, error.message); return; }
     const type = error && typeof error === "object" && "type" in error ? error.type : "";
     if (type === "entity.too.large") { problem(response, 413, "Request body is too large."); return; }

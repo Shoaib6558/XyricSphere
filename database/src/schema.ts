@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, date, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { Permission, Role } from "./access.js";
 
@@ -29,6 +29,7 @@ export const locations = pgTable("locations", {
   name: text().notNull(),
 }, (table) => [
   scopeReference("locations_branch_scope_fk", table.organizationId, table.branchId, branches),
+  unique().on(table.organizationId, table.id),
   unique().on(table.organizationId, table.code),
   uniqueIndex("locations_name_per_branch").on(table.organizationId, table.branchId, sql`lower(${table.name})`),
 ]);
@@ -151,4 +152,80 @@ export const mediaAttachments = pgTable("media_attachments", {
   index("media_attachments_movement_idx").on(table.organizationId, table.movementId),
   check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId") = 1')),
   check("media_attachment_size", sql.raw("bytes BETWEEN 1 AND 5242880")),
+]);
+
+export const employmentStatus = pgEnum("employment_status", ["active", "on_leave", "resigned", "terminated"]);
+
+export const departments = pgTable("departments", {
+  id: uuid().defaultRandom().primaryKey(),
+  organizationId: organizationId(),
+  code: text().notNull(),
+  name: text().notNull(),
+  archivedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  uniqueIndex("departments_name_per_org").on(table.organizationId, sql`lower(${table.name})`),
+]);
+
+export const designations = pgTable("designations", {
+  id: uuid().defaultRandom().primaryKey(),
+  organizationId: organizationId(),
+  code: text().notNull(),
+  name: text().notNull(),
+  archivedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  uniqueIndex("designations_name_per_org").on(table.organizationId, sql`lower(${table.name})`),
+]);
+
+export const employees = pgTable("employees", {
+  id: uuid().defaultRandom().primaryKey(),
+  organizationId: organizationId(),
+  code: text().notNull(),
+  name: text().notNull(),
+  departmentId: uuid().notNull(),
+  designationId: uuid().notNull(),
+  locationId: uuid(),
+  joiningDate: date().notNull(),
+  status: employmentStatus().notNull(),
+  email: text(),
+  phone: text(),
+  revision: integer().notNull().default(1),
+  archivedAt: timestamp({ withTimezone: true }),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  uniqueIndex("employees_email_per_org").on(table.organizationId, sql`lower(${table.email})`).where(sql`${table.email} is not null`),
+  scopeReference("employees_department_scope_fk", table.organizationId, table.departmentId, departments),
+  scopeReference("employees_designation_scope_fk", table.organizationId, table.designationId, designations),
+  scopeReference("employees_location_scope_fk", table.organizationId, table.locationId, locations),
+  index("employees_directory_idx").on(table.organizationId, table.archivedAt, table.name, table.id),
+  index("employees_department_idx").on(table.organizationId, table.departmentId),
+  index("employees_designation_idx").on(table.organizationId, table.designationId),
+]);
+
+type EmploymentSnapshot = {
+  department: string;
+  designation: string;
+  location: string | null;
+  status: typeof employmentStatus.enumValues[number];
+  joiningDate: string;
+};
+
+export const employeeHistory = pgTable("employee_history", {
+  organizationId: organizationId(),
+  employeeId: uuid().notNull(),
+  revision: integer().notNull(),
+  actorId: uuid().notNull(),
+  action: text().$type<"created" | "updated" | "archived" | "restored">().notNull(),
+  snapshot: jsonb().$type<EmploymentSnapshot>().notNull(),
+  changedFields: text().array().notNull(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.organizationId, table.employeeId, table.revision] }),
+  scopeReference("employee_history_employee_scope_fk", table.organizationId, table.employeeId, employees),
+  scopeReference("employee_history_actor_scope_fk", table.organizationId, table.actorId, accounts),
 ]);

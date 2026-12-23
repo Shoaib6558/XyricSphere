@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, organization, branch and location setup, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -74,9 +74,18 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 
 - Super Administrators manage account roles and role permissions for their own organization. An administrator can ask a second administrator to change their role. Administrator permissions are fixed.
 - Inventory Manager starts with inventory reading, catalogue writing, stock posting, and attachment writing. HR Manager, HR Officer, Procurement Officer, Finance Manager, Department Manager, and Management Viewer start with inventory reading. Organizational management and audit access can be granted independently. Inventory writes require inventory reading.
-- Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Account permissions apply at organization level. Branch-specific employee and asset permissions depend on those records being linked to locations in later phases.
+- Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Employee profiles can reference one office location. The current permissions apply at organization level.
 - The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
-- Shared employee records, asset assignments and returns, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.
+- Shared asset assignments, returns, clearance, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.
+
+## Employee directory
+
+1. Sign in to the shared workspace and open **Employees**. Create a department and a designation on their respective tabs before adding an employee. HR Manager and HR Officer get employee read and manage permissions by default. A Super Administrator can grant those permissions through **Role permissions**.
+2. Add the employee's full name, department, designation, joining date and employment status. Optionally enter work email, contact number and an existing office location. XyricSphere generates the employee code. The work email is unique within the organization when supplied.
+3. Use the **Directory** tab to search by employee name or code, apply department, designation, status and location filters, and open the employee's current profile and employment history.
+4. Archive profiles to move them to the archived view. Restore returns the same code and previous employment status. A department or designation in use by an unarchived employee must be replaced on those profiles before it can be archived. Restore the referenced masters first if they were archived after the employee.
+
+Apply migration 0005 to an existing shared database before starting the updated API. The shared employee master is owned by XyricSphere. Sample employees in the browser demo remain in the demo store. Employment history records the actor, timestamp, employment details and changed field names. Work email and phone values are kept on the current profile.
 
 Reference implementation guidance comes from the [Express session documentation](https://expressjs.com/en/resources/middleware/session/) the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), and the [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).

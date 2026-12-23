@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a shared employee directory with scoped departments and designations, office locations, search and filters, profile history, and archive and restore.
+
 - Added organization profiles, branches, locations, eight configurable role templates, and organization-scoped catalogue, stock, valuation, media and audit access.
 - Added an additive upgrade for existing data with two-organization API and shared workspace browser tests.
 

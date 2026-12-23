@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { matchesQuery } from "../prototype/search";
@@ -9,6 +9,8 @@ import { categoryPath, mainCategories } from "../prototype/categories";
 import { CategoryFields } from "../prototype/category-fields";
 import { moneyLabel } from "../prototype/valuation";
 import { SharedValuation, type SharedValue } from "./valuation";
+import { EmployeeDirectory } from "./employees";
+import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
 import { Badge, card, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
@@ -23,20 +25,6 @@ type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
 type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
 type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[]; organization: Organization; directory?: RoleDirectory };
-
-class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
-
-async function request<T>(path: string, method = "GET", data?: object): Promise<T> {
-  const response = await fetch("/api/v1/live" + path, {
-    method, cache: "no-store", ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
-  });
-  if (response.status === 204) return undefined as T;
-  const body = await response.json().catch(() => null);
-  if (!response.ok) throw new RequestError(response.status, body?.title ?? "The shared service is unavailable. Check its API configuration.");
-  return body as T;
-}
 
 function formValues(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
@@ -54,6 +42,7 @@ function unitCost(price: FormDataEntryValue | undefined, currency: FormDataEntry
 }
 
 export function SharedWorkspace() {
+  const [employeeDirectoryOpen, setEmployeeDirectoryOpen] = useState(false);
   const [account, setAccount] = useState<Session>();
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(true);
@@ -69,8 +58,14 @@ export function SharedWorkspace() {
   const pending = useRef<{ input: string; id: string } | undefined>(undefined);
   const occupied = useRef(false);
 
+  const expireSession = useCallback(() => {
+    setAccount(undefined);
+    setData(undefined);
+    setEmployeeDirectoryOpen(false);
+  }, []);
+
   function failure(error: unknown) {
-    if (error instanceof RequestError && error.status === 401) { setAccount(undefined); setData(undefined); }
+    if (error instanceof RequestError && error.status === 401) expireSession();
     setError(error instanceof Error ? error.message : "The shared service is unavailable.");
   }
 
@@ -242,8 +237,7 @@ export function SharedWorkspace() {
             <Link href="/" className="text-sm text-sidebar-text hover:underline">Demo workspace</Link>
             {account && <button className="rounded-lg bg-sidebar-active px-3 py-2 text-sm font-semibold" disabled={busy} onClick={() => void run(async () => {
               await request("/session", "DELETE", {});
-              setAccount(undefined);
-              setData(undefined);
+              expireSession();
             })}>Sign out</button>}
           </div>
         </div>
@@ -266,6 +260,11 @@ export function SharedWorkspace() {
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{data.organization.name}</strong><span className="text-muted">{account.displayName}</span><Badge>{account.roleName}</Badge></div>
             <OrganizationSettings organization={data.organization} editable={account.permissions.includes("organization.manage")} busy={busy} save={saveSettings} />
+            {account.permissions.includes("employee.read") && <>
+              <div><button className={secondary} aria-expanded={employeeDirectoryOpen} aria-controls="shared-employees"
+                onClick={() => setEmployeeDirectoryOpen((open) => !open)}>Employees</button></div>
+              {employeeDirectoryOpen && <EmployeeDirectory canManage={account.permissions.includes("employee.manage")} onExpired={expireSession} />}
+            </>}
             {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
             {canRead && <>
             <SharedValuation categories={data.categories} rows={data.valuation} />

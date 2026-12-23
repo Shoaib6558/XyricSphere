@@ -6,8 +6,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | --- | --- | --- |
 | P0 Requirements and architecture | APPROVED | Owner approved the standalone architecture, target layout and delivery phases. |
 | P1 UI and design system | APPROVED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
-| P2 Authentication and organization | IMPLEMENTED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
-| P3 Employee management | PARTIALLY IMPLEMENTED | Browser employee directory and clearance. Independent persistent employee master remains. |
+| P2 Authentication and organization | APPROVED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
+| P3 Employee management | IMPLEMENTED | Protected employee, department and designation records with scoped search, history, archive and restore. |
 | P4 Inventory and asset master | PARTIALLY IMPLEMENTED | Shared category hierarchy and catalogue with optional private photos. Persistent serialized assets and full editing remain. |
 | P5 Assignments and returns | PARTIALLY IMPLEMENTED | Browser posting and disposition workflows. Protected server posting and durable handover evidence remain. |
 | P6 Procurement and stock | PARTIALLY IMPLEMENTED | Shared receipts and basic consumable issues are transactional. Persistent suppliers and purchase workflows remain. |
@@ -61,5 +61,12 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - `npm.cmd test` passed 26 tests. Type checking, the API build, and the production web build passed. `npm.cmd run db:generate -- --name verify_phase2` reported no pending schema changes.
 - `npm.cmd run test:integration` passed against disposable PostgreSQL and Redis. The suite checked Phase 1 data preservation, repeat migration, permission grants and revocation, organization isolation across catalogue, stock, valuation, attachments and audit, and append-only history.
 - A fresh `npm.cmd run db:migrate` succeeded. `npm.cmd run test:browser:shared` passed administrator setup and mobile viewer checks through the built web and API. All three prototype browser checks also passed.
+
+## Phase 3 verification
+
+- All 26 existing tests, type checking, and the API and web builds passed. Drizzle reported no pending schema changes.
+- The PostgreSQL and Redis integration suite applied migration 0005 after a provisioned Phase 2 schema and reapplied migrations successfully. It checked retained permissions and inventory history, stable employee codes, organization isolation, stale edits and append-only employment history.
+- A fresh database migration passed. The shared workspace browser check verified departments, designations, employee profiles, status edits, and archive and restore. Three prototype browser checks passed. Both local preview pages returned HTTP 200.
+- The directory is separate from the browser demo. Automatic asset clearance depends on the protected assignment and return workflows scheduled for P5.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

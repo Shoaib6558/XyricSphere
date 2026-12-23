@@ -7,16 +7,19 @@ export const permissionLabels = {
   "attachment.write": "Add photos and documents",
   "organization.manage": "Manage the organization, branches and locations",
   "audit.read": "View the audit history",
+  "employee.read": "View employees and employment history",
+  "employee.manage": "Manage employee records, departments and designations",
 };
 export type Permission = keyof typeof permissionLabels;
 export const permissions = Object.keys(permissionLabels) as Permission[];
 
 const viewInventory: Permission[] = ["inventory.read"];
+const manageEmployees: Permission[] = [...viewInventory, "employee.read", "employee.manage"];
 
 export const defaultRoles = {
   super_admin: { name: "Super Administrator", permissions },
-  hr_manager: { name: "HR Manager", permissions: viewInventory },
-  hr_officer: { name: "HR Officer", permissions: viewInventory },
+  hr_manager: { name: "HR Manager", permissions: manageEmployees },
+  hr_officer: { name: "HR Officer", permissions: manageEmployees },
   inventory_manager: { name: "Inventory Manager", permissions: [...viewInventory, "catalogue.write", "stock.post", "attachment.write"] },
   procurement_officer: { name: "Procurement Officer", permissions: viewInventory },
   finance_manager: { name: "Finance Manager", permissions: viewInventory },

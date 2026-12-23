@@ -10,9 +10,9 @@ Set `$env:PLAYWRIGHT_SKIP_BROWSER_GC = '1'` in PowerShell before running `npm.cm
 
 ## Organization integration checks
 
-Run `npm.cmd run test:integration` with an empty database named `xyric_sphere_test` or `xyric_sphere_test_<suffix>` and disposable Redis. Supply their URLs through `XYRIC_TEST_DATABASE_URL` and `XYRIC_TEST_REDIS_URL`. The test applies the original schema first, seeds synthetic records, upgrades twice, and checks retained values, authorization, cookies, and organization isolation across database and API paths. Attachment tests use an in-memory object client.
+Run `npm.cmd run test:integration` with an empty database named `xyric_sphere_test` or `xyric_sphere_test_<suffix>` and disposable Redis. Supply their URLs through `XYRIC_TEST_DATABASE_URL` and `XYRIC_TEST_REDIS_URL`. The test applies the original schema first, seeds synthetic records, upgrades through Phase 2 and Phase 3, and checks retained values, authorization, cookies, and organization isolation across database and API paths. Employee assertions cover stable codes, scoped lookup validation, current revisions, contact privacy, and append-only history. Attachment tests use an in-memory object client.
 
-For the shared browser test, start the built frontend and API against a separate fresh test database. Provision a Super Administrator and a Management Viewer in the same organization. Set `XYRIC_TEST_ORIGIN`, `XYRIC_TEST_ADMIN_EMAIL`, `XYRIC_TEST_VIEWER_EMAIL`, and `XYRIC_TEST_PASSWORD` for those disposable accounts, then run `npm.cmd run test:browser:shared`. The test changes that organization's name, master records, and viewer permissions.
+For the shared browser test, start the built frontend and API against a separate fresh test database. Provision a Super Administrator and a Management Viewer in the same organization. Set `XYRIC_TEST_ORIGIN`, `XYRIC_TEST_ADMIN_EMAIL`, `XYRIC_TEST_VIEWER_EMAIL`, and `XYRIC_TEST_PASSWORD` for those disposable accounts, then run `npm.cmd run test:browser:shared`. The test changes that organization's name, master records, and viewer permissions. It walks through employee creation, status edits, archive and restore, and checks that a viewer without employee access cannot open the directory.
 
 ## Planned release coverage
 

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { connectDatabase, permissions, schema, type Permission } from "@xyric-sphere/db";
 
 export type Database = ReturnType<typeof connectDatabase>["db"];
@@ -48,3 +48,27 @@ export async function assertPermission(tx: Transaction, actor: Actor, permission
   }
   throw new Forbidden("This role cannot perform that action.");
 }
+
+export function organizationWrite<T>(db: Database, actor: Actor, permission: Permission | "access.manage", apply: (tx: Transaction) => Promise<T>) {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: organizations.id }).from(organizations)
+      .where(eq(organizations.id, actor.organizationId)).for("no key update");
+    await assertPermission(tx, actor, permission);
+    return apply(tx);
+  });
+}
+
+export async function recordOrganizationEvent(tx: Transaction, actor: Actor, subjectId: string, action: string) {
+  await tx.insert(schema.auditEvents).values({ organizationId: actor.organizationId, actorId: actor.id, subjectId, action });
+}
+
+type CodedMaster = typeof schema.branches | typeof schema.locations | typeof schema.departments | typeof schema.designations | typeof schema.employees;
+
+export async function nextOrganizationCode(tx: Transaction, organizationId: string, table: CodedMaster, prefix: string) {
+  const [value] = await tx.select({
+    next: sql<string>`(coalesce(max(substring(${table.code} from ${prefix.length + 1})::numeric), 0) + 1)::text`,
+  }).from(table).where(eq(table.organizationId, organizationId));
+  return prefix + value.next.padStart(3, "0");
+}
+
+export class RecordUnavailable extends Error {}

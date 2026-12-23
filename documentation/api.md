@@ -58,6 +58,22 @@ The session response includes `organizationId`, `organizationName`, `roleName`, 
 
 Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include `unitCostMinor` and `currency` together. The latest priced receipt sets the reference cost, with the catalogue unit cost as fallback. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
 
+### Employee directory
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/live/employee-masters` | Employee read | List scoped department, designation and office location choices. |
+| `POST /api/v1/live/employee-masters/:kind` | Employee manage | Create a named department or designation and allocate a stable code. |
+| `PATCH /api/v1/live/employee-masters/:kind/:id` | Employee manage | Rename with `{ name }` or archive/restore with `{ archived }`. |
+| `GET /api/v1/live/employees` | Employee read | List up to 40 employees per page. Optional filters include `search`, `status`, `departmentId`, `designationId`, `locationId` and `archived=true`. |
+| `GET /api/v1/live/employees/:id` | Employee read | Read the current profile, including the work contact fields and current revision. |
+| `GET /api/v1/live/employees/:id/history` | Employee read | Read employment history newest first, 20 entries per page. |
+| `POST /api/v1/live/employees` | Employee manage | Create a profile and generate its code. |
+| `PATCH /api/v1/live/employees/:id` | Employee manage | Replace editable profile values with the current `revision`. |
+| `PATCH /api/v1/live/employees/:id/archive` | Employee manage | Archive or restore with `{ archived, revision }`. |
+
+The profile accepts `name`, `departmentId`, `designationId`, ISO `joiningDate`, and `status`. Status values are `active`, `on_leave`, `resigned`, and `terminated`. `locationId`, `email` and `phone` are optional. Master kinds are `departments` and `designations`. Employee references and work email uniqueness are scoped to the signed-in organization. Edits and archival with a stale revision return HTTP 409. Profile contacts are omitted from directory rows, audit entries and revision snapshots.
+
 ### Private record attachments
 
 With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item` or `movement`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.

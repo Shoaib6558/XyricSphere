@@ -16,12 +16,12 @@ import { createPasswordHash } from "../../backend/dist/password.js";
 const migrationsFolder = "database/migrations";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFv0AAAAASUVORK5CYII=", "base64");
 
-async function migratePhaseOne(db) {
+async function migrateThrough(db, count) {
   const folder = await mkdtemp(join(tmpdir(), "xyric-phase1-migrations-"));
   try {
     await mkdir(join(folder, "meta"));
     const journal = JSON.parse(await readFile(join(migrationsFolder, "meta/_journal.json"), "utf8"));
-    journal.entries = journal.entries.slice(0, 4);
+    journal.entries = journal.entries.slice(0, count);
     await writeFile(join(folder, "meta/_journal.json"), JSON.stringify(journal));
     for (const { tag } of journal.entries) await copyFile(join(migrationsFolder, tag + ".sql"), join(folder, tag + ".sql"));
     await migrate(db, { migrationsFolder: folder });
@@ -56,7 +56,7 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   context.after(() => pool.end());
   const { rows: [initial] } = await pool.query("select to_regclass('public.accounts') as accounts");
   assert.equal(initial.accounts, null, "The test database must be empty.");
-  await migratePhaseOne(db);
+  await migrateThrough(db, 4);
   const secret = randomUUID() + randomUUID();
   const hash = await createPasswordHash(secret);
   const admin = randomUUID();
@@ -75,6 +75,8 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   await pool.query("insert into audit_events (id,\"actorId\",action,\"subjectId\") values ($1,$2,'legacy.audit',$3)", [oldAudit, admin, oldItem]);
   await pool.query("insert into media_attachments (id,\"itemId\",\"actorId\",\"objectKey\",filename,\"mimeType\",bytes,checksum) values ($1,$2,$3,'legacy-fixture','old.png','image/png',5,'legacy checksum')",
     [oldAttachment, oldItem, admin]);
+  await migrateThrough(db, 5);
+  await pool.query("update organization_roles set permissions = array_append(permissions, 'audit.read') where \"organizationId\" = $1 and key = 'hr_officer'", [defaultOrganizationId]);
   await migrate(db, { migrationsFolder });
   await migrate(db, { migrationsFolder });
 
@@ -85,7 +87,8 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   await assert.rejects(pool.query("update stock_movements set quantity = 9 where id = $1", [oldMovement]), /append-only/);
   const backfilled = await pool.query("select key, permissions from organization_roles where \"organizationId\" = $1", [defaultOrganizationId]);
   assert.deepEqual(Object.fromEntries(backfilled.rows.map((role) => [role.key, role.permissions])),
-    Object.fromEntries(Object.entries(defaultRoles).map(([key, role]) => [key, role.permissions])));
+    Object.fromEntries(Object.entries(defaultRoles).map(([key, role]) => [key, key === "hr_officer"
+      ? ["inventory.read", "audit.read", "employee.read", "employee.manage"] : role.permissions])));
 
   const newEmail = "admin@second.example.test";
   execFileSync(process.execPath, ["backend/dist/provision-account.js"], {
@@ -212,6 +215,71 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
 
   await assert.rejects(pool.query("insert into locations (\"organizationId\",\"branchId\",code,name) values ($1,$2,'LOC-999','Cross scope')",
     [second.session.organizationId, branch.id]), { code: "23503" });
+
+  await context.test("the employee directory keeps scoped master records and immutable employment history", async () => {
+    await send("/employees", 401);
+    await request(readOnly, "/employees", 403);
+    await change(first, "/roles/viewer/permissions", 400, { permissions: ["employee.manage"] });
+    await change(first, "/roles/viewer/permissions", 200, { permissions: ["employee.read"] });
+
+    const department = await create(first, "/employee-masters/departments", { name: "Operations" });
+    const secondDepartment = await create(second, "/employee-masters/departments", { name: "Operations" });
+    const designation = await create(first, "/employee-masters/designations", { name: "Coordinator" });
+    assert.equal(department.code, "DEPT-001");
+    assert.equal(secondDepartment.code, "DEPT-001");
+    assert.equal(designation.code, "DSG-001");
+    await create(first, "/employee-masters/departments", { name: "operations" }, 409);
+    await change(second, "/employee-masters/departments/" + department.id, 404, { name: "Rejected" });
+    const profile = {
+      name: "Sam Test Employee", departmentId: department.id, designationId: designation.id,
+      locationId: location.id, joiningDate: "2025-02-01", status: "active",
+      email: "employee@example.test", phone: "+1 555 0100",
+    };
+    await create(readOnly, "/employees", profile, 403);
+    await create(second, "/employees", profile, 409);
+    await create(first, "/employees", { ...profile, departmentId: secondDepartment.id }, 409);
+    await create(first, "/employees", { ...profile, joiningDate: "2025-02-30" }, 400);
+    const employee = await create(first, "/employees", profile);
+    assert.equal(employee.code, "EMP-001");
+    assert.equal(employee.revision, 1);
+    assert.equal(employee.location, "Records Room");
+    await create(first, "/employees", { ...profile, email: "EMPLOYEE@EXAMPLE.TEST" }, 409);
+    const everyone = await list(readOnly, "/employees?search=Sam+EMP-001&status=active");
+    assert.equal(everyone.rows[0].id, employee.id);
+    assert.equal("email" in everyone.rows[0], false);
+    assert.equal((await list(readOnly, "/employees/" + employee.id)).email, profile.email);
+    assert.equal((await list(second, "/employees")).rows.length, 0);
+    await request(second, "/employees/" + employee.id, 404);
+    await request(second, "/employees/" + employee.id + "/history", 404);
+    await change(second, "/employees/" + employee.id, 404, { ...profile, revision: 1 });
+
+    await change(first, "/employee-masters/departments/" + department.id, 409, { archived: true });
+    await change(first, "/employee-masters/departments/" + department.id, 200, { name: "Office Operations" });
+    const path = "/employees/" + employee.id;
+    const updated = await (await change(first, path, 200, { ...profile, revision: 1, status: "on_leave" })).json();
+    assert.equal(updated.revision, 2);
+    await change(first, path, 409, { ...profile, revision: 1, status: "terminated" });
+    const history = await list(readOnly, path + "/history");
+    assert.deepEqual(history.rows.map((event) => event.snapshot.department), ["Office Operations", "Operations"]);
+    assert.deepEqual(history.rows[0].changedFields, ["status"]);
+    assert.equal(JSON.stringify(history).includes(profile.email), false);
+    await assert.rejects(pool.query("delete from employee_history where \"employeeId\" = $1", [employee.id]), /append-only/);
+
+    await change(first, path + "/archive", 200, { archived: true, revision: 2 });
+    assert.equal((await list(first, "/employees")).rows.length, 0);
+    assert.equal((await list(first, "/employees?archived=true")).rows[0].code, "EMP-001");
+    await change(first, "/employee-masters/departments/" + department.id, 200, { archived: true });
+    await change(first, path + "/archive", 409, { archived: false, revision: 3 });
+    await change(first, "/employee-masters/departments/" + department.id, 200, { archived: false });
+    await change(first, path + "/archive", 200, { archived: false, revision: 3 });
+    const restored = await list(first, path);
+    assert.equal(restored.code, "EMP-001");
+    assert.equal(restored.status, "on_leave");
+    assert.deepEqual((await list(first, path + "/history")).rows.map((event) => event.action), ["restored", "archived", "updated", "created"]);
+    await change(first, "/roles/viewer/permissions", 200, { permissions: [] });
+    await request(readOnly, path, 403);
+  });
+
   await request(first, "/session", 204, "DELETE", {});
   await request(first, "/session", 401);
 });
