@@ -6,7 +6,7 @@ import { Field, fieldClass, secondary } from "./ui";
 
 type Row = { id: number; label: string; value: string };
 
-function DetailInput({ field, value, id }: { field: DetailField; value?: string; id?: string }) {
+function DetailInput({ field, value, id, suppliers }: { field: DetailField; value?: string; id?: string; suppliers?: string[] }) {
   const name = "detail-" + field.key;
   if (field.options) {
     return (
@@ -18,6 +18,13 @@ function DetailInput({ field, value, id }: { field: DetailField; value?: string;
   }
   if (field.type === "textarea") {
     return <textarea id={id} name={name} defaultValue={value} rows={2} maxLength={500} className={fieldClass + " resize-y"} />;
+  }
+  if (field.key === "supplier" && suppliers?.length) {
+    const listId = id + "-suppliers";
+    return <>
+      <input id={id} name={name} list={listId} defaultValue={value} className={fieldClass} maxLength={100} />
+      <datalist id={listId}>{suppliers.map((supplier) => <option key={supplier} value={supplier} />)}</datalist>
+    </>;
   }
   return (
     <input
@@ -31,8 +38,8 @@ function DetailInput({ field, value, id }: { field: DetailField; value?: string;
   );
 }
 
-export function DetailsFields({ fields, details, expanded = false }: {
-  fields: DetailField[]; details?: RecordDetails; expanded?: boolean;
+export function DetailsFields({ fields, details, expanded = false, suppliers }: {
+  fields: DetailField[]; details?: RecordDetails; expanded?: boolean; suppliers?: string[];
 }) {
   const [rows, setRows] = useState<Row[]>(() => (details?.custom ?? []).map((row, id) => ({ ...row, id })));
   const nextId = useRef(rows.length);
@@ -46,7 +53,7 @@ export function DetailsFields({ fields, details, expanded = false }: {
         <div className="grid gap-3 sm:grid-cols-2">
           {fields.map((field) => (
             <div key={field.key} className={field.type === "textarea" ? "sm:col-span-2" : undefined}>
-              <Field label={field.label}><DetailInput field={field} value={details?.fields[field.key]} /></Field>
+              <Field label={field.label}><DetailInput field={field} value={details?.fields[field.key]} suppliers={suppliers} /></Field>
             </div>
           ))}
         </div>

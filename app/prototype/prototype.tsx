@@ -2,18 +2,22 @@
 
 import {
   ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, ClipboardList, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Tag, Users, Wrench,
+  Check, ChevronRight, ClipboardList, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dashboard } from "./dashboard";
 import { employeeFields, entryFields, itemFields, readRecordDetails } from "./details";
 import { EntryDetailsForm, EntryForm, ItemForm } from "./forms";
 import { DetailsFields, DetailsReadout, DetailsValue, totalCost } from "./record-details";
-import { Directory, EntryList, entryBadge, InventoryList, Reports } from "./lists";
+import { Directory, EntryList, entryBadge, InventoryList } from "./lists";
 import {
-  actions, addItem, attachPhotos, balances, dateKey, editEntryDetails, formatDate, mostRecent, nextCode, openQuantity, postEntry,
+  actions, addItem, archiveItem, attachPhotos, balances, editEntryDetails, formatDate, mostRecent, nextCode,
+  openQuantity, postEntry, postHandover, progressMaintenance,
   type Action, type Entry, type EntryInput, type ItemInput, type Photo, type Workspace,
 } from "./model";
+import { EmployeePrint, HandoverPrint, MaintenanceControl, optionalInvoice, ReceiptInvoice, Suppliers, WorkbookImport } from "./operations";
+import { Reports } from "./reports";
+import { importInventory } from "./workbooks";
 import { updateWorkspace } from "./storage";
 import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
 
@@ -23,6 +27,7 @@ const navigation = [
     { view: "inventory", label: "Inventory", icon: Boxes },
     { view: "categories", label: "Categories", icon: Tag },
     { view: "employees", label: "Employees", icon: Users },
+    { view: "suppliers", label: "Suppliers", icon: Store },
   ] },
   { label: "Operations", items: [
     { view: "inward", label: "Stock Inward", icon: ArrowDownToLine },
@@ -39,7 +44,8 @@ const navigation = [
 type NavItem = typeof navigation[number]["items"][number];
 type View = NavItem["view"] | "activity";
 type Overlay =
-  | { type: "new" | "navigation" | "newCategory" | "newEmployee" }
+  | { type: "new" | "navigation" | "newCategory" | "newEmployee" | "importInventory" }
+  | { type: "supplier"; id?: string }
   | { type: "itemForm"; id?: string }
   | { type: "entryForm"; action: Action; item?: string }
   | { type: "item" | "entry" | "entryDetails" | "employee" | "editEmployee"; id: string };
@@ -51,6 +57,7 @@ const pageCopy: Record<View, [string, string]> = {
   inventory: ["Inventory", "Track fixed assets and consumables across storage locations."],
   categories: ["Categories", "Organize inventory items into stock and asset groups."],
   employees: ["Employees", "Find employees and review equipment currently assigned to them."],
+  suppliers: ["Suppliers", "Manage supplier contacts for inventory and procurement."],
   inward: ["Stock inward", "Post receipts and review stock delivered to the office."],
   assign: ["Asset assignments", "Issue equipment and track employee allocations."],
   return: ["Asset returns", "Record returns and their physical condition."],
@@ -137,6 +144,7 @@ export function Prototype() {
   const [overlay, setOverlay] = useState<Overlay>();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [reportStart, setReportStart] = useState<"balances" | "register">("balances");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -161,6 +169,7 @@ export function Prototype() {
 
   function navigate(next: View, inventoryFilter = "all") {
     setView(next);
+    setReportStart("balances");
     setSearch("");
     setFilter(inventoryFilter);
     setOverlay(undefined);
@@ -175,14 +184,28 @@ export function Prototype() {
     setOverlay(next);
   }
 
-  function persist(update: (current: Workspace) => Workspace, message: string, done?: (current: Workspace) => void) {
+  function persist(
+    update: (current: Workspace) => Workspace, message: string,
+    done?: (current: Workspace) => void, prepare?: () => Promise<void>,
+  ) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setError("");
-    void updateWorkspace(update).then((data) => {
+    let lowAlert = "";
+    void Promise.resolve().then(prepare).then(() => updateWorkspace((current) => {
+      const next = update(current);
+      const newlyLow = next.items.filter((item) => {
+        if (item.archived || item.minimum < 1 || balances(item, next.entries).available > item.minimum) return false;
+        const old = current.items.find((record) => record.id === item.id);
+        return !old || old.archived || old.minimum < 1 || balances(old, current.entries).available > old.minimum;
+      });
+      if (newlyLow.length > 0) lowAlert = " Low stock: " + newlyLow.map((item) => item.name).slice(0, 2).join(", ") + (newlyLow.length > 2 ? " and more." : ".");
+      const at = new Date().toISOString();
+      return { ...next, activity: [...(next.activity ?? []), { id: crypto.randomUUID(), at, message }] };
+    })).then((data) => {
       setWorkspace(data);
-      setNotice(message);
+      setNotice(message + lowAlert);
       done?.(data);
     }).catch((failure: unknown) => {
       setError(failure instanceof Error ? failure.message : "The change could not be saved.");
@@ -198,10 +221,40 @@ export function Prototype() {
     });
   }
 
-  function saveEntry(input: EntryInput, detailData: FormData) {
-    persist((data) => postEntry(data, { ...input, details: readRecordDetails(detailData, entryFields[input.action]) }), "Entry posted and stock balances updated.", (data) => {
-      setOverlay({ type: "entry", id: data.entries.at(-1)!.id });
+  function saveEntry(input: EntryInput, detailData: FormData, extraLines: { itemId: string; quantity: number }[]) {
+    let invoice: File | undefined;
+    persist((data) => {
+      const draft = { ...input, invoice, details: readRecordDetails(detailData, entryFields[input.action]) };
+      if (input.action === "assign") {
+        return postHandover(data, draft, [{ itemId: input.itemId, quantity: input.quantity }, ...extraLines]);
+      }
+      return postEntry(data, draft);
+    }, "Entry posted and stock balances updated.", (data) => {
+      const last = data.entries.at(-1)!;
+      const first = last.handoverId ? data.entries.find((entry) => entry.handoverId === last.handoverId) ?? last : last;
+      setOverlay({ type: "entry", id: first.id });
+    }, async () => {
+      if (input.action === "inward") invoice = await optionalInvoice(detailData.get("invoiceFile"));
     });
+  }
+
+  function saveSupplier(event: FormEvent<HTMLFormElement>, id?: string) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const name = String(values.get("name") ?? "").trim();
+    const email = String(values.get("email") ?? "").trim();
+    const phone = String(values.get("phone") ?? "").trim();
+
+    persist((current) => {
+      const records = current.suppliers ?? [];
+      if (!name) throw new Error("Enter a supplier name.");
+      if (records.some((supplier) => supplier.id !== id && supplier.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error("A supplier with that name already exists.");
+      }
+      if (id && !records.some((supplier) => supplier.id === id)) throw new Error("This supplier is unavailable.");
+      const record = { id: id ?? nextCode("SUP", records), name, email, phone };
+      return { ...current, suppliers: id ? records.map((supplier) => supplier.id === id ? record : supplier) : [...records, record] };
+    }, id ? "Supplier updated." : "Supplier added.", () => setOverlay(undefined));
   }
 
   function saveEntryDetails(entry: Entry, detailData: FormData) {
@@ -247,6 +300,7 @@ export function Prototype() {
     if (view === "inventory") show({ type: "itemForm" });
     else if (view === "categories") show({ type: "newCategory" });
     else if (view === "employees") show({ type: "newEmployee" });
+    else if (view === "suppliers") show({ type: "supplier" });
     else if (isAction(view)) show({ type: "entryForm", action: view });
     else show({ type: "new" });
   }
@@ -254,7 +308,8 @@ export function Prototype() {
   const [title, summary] = pageCopy[view];
   const navLabel = navigation.flatMap<NavItem>((group) => group.items).find((item) => item.view === view)?.label ?? "Activity";
   const primaryLabel = view === "inventory" ? "Add item" : view === "employees" ? "Add employee" :
-    view === "categories" ? "Add category" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
+    view === "categories" ? "Add category" : view === "suppliers" ? "Add supplier" : isAction(view) ? "New " + actions[view].name.toLowerCase() : "New entry";
+  const selectedSupplier = overlay?.type === "supplier" ? workspace?.suppliers?.find((record) => record.id === overlay.id) : undefined;
   const currentDate = workspace ? new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" }).format(new Date()) : "";
   const selectedItem = overlay && "id" in overlay ? workspace?.items.find((item) => item.id === overlay.id) : undefined;
   const selectedEntry = overlay?.type === "entry" || overlay?.type === "entryDetails"
@@ -317,6 +372,10 @@ export function Prototype() {
             </div>
             <div data-no-print className="flex items-center gap-3">
               {view === "dashboard" && <span className="hidden text-xs font-medium text-muted md:block">{currentDate}</span>}
+              {view === "inventory" && workspace && <>
+                <button type="button" onClick={() => show({ type: "importInventory" })} className={secondary}><Upload className="size-4" aria-hidden="true" /> Import Excel</button>
+                <button type="button" onClick={() => { navigate("reports"); setReportStart("register"); }} className={secondary}>Inventory register</button>
+              </>}
               <button type="button" onClick={openPrimary} disabled={!workspace} className={primary}><Plus className="size-4" aria-hidden="true" />{primaryLabel}</button>
             </div>
           </div>
@@ -335,7 +394,8 @@ export function Prototype() {
           {workspace && (view === "employees" || view === "categories") && (
             <Directory workspace={workspace} view={view} openEmployee={(id) => show({ type: "employee", id })} openCategory={(name) => navigate("inventory", name)} />
           )}
-          {workspace && view === "reports" && <Reports workspace={workspace} />}
+          {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
+          {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} />}
           <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser.</p>
         </main>
       </div>
@@ -360,6 +420,27 @@ export function Prototype() {
             })}
             <button onClick={() => show({ type: "itemForm" })} className={secondary + " justify-start"}><Boxes className="size-4 text-brand" /> Inventory item</button>
           </div>
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "importInventory" && (
+        <Dialog key="import" title="Import inventory from Excel" onClose={() => show()}>
+          {displayError}
+          <WorkbookImport busy={busy} onImport={(rows) => persist((data) => importInventory(data, rows), rows.length + " inventory items imported.", () => {
+            setFilter("all"); setSearch(""); setOverlay(undefined);
+          })} />
+        </Dialog>
+      )}
+
+      {workspace && overlay?.type === "supplier" && (
+        <Dialog key={overlay.id ?? "newSupplier"} title={selectedSupplier ? "Edit supplier" : "Add supplier"} onClose={() => show()}>
+          {displayError}
+          <form className="grid gap-4" onSubmit={(event) => saveSupplier(event, selectedSupplier?.id)}>
+            <Field label="Supplier name"><input name="name" className={fieldClass} defaultValue={selectedSupplier?.name} required maxLength={100} /></Field>
+            <Field label="Work email"><input type="email" name="email" className={fieldClass} defaultValue={selectedSupplier?.email} maxLength={100} /></Field>
+            <Field label="Contact number"><input type="tel" name="phone" className={fieldClass} defaultValue={selectedSupplier?.phone} maxLength={30} /></Field>
+            <div className="flex justify-end"><button className={primary} disabled={busy}>Save supplier</button></div>
+          </form>
         </Dialog>
       )}
 
@@ -390,7 +471,11 @@ export function Prototype() {
             </dl>
             <div className="flex flex-wrap gap-2">
               <button className={secondary} onClick={() => show({ type: "itemForm", id: selectedItem.id })}>Edit item</button>
-              <button className={secondary} onClick={() => show({ type: "entryForm", action: "inward", item: selectedItem.id })}>Receive stock</button>
+              {!selectedItem.archived && <button className={secondary} onClick={() => show({ type: "entryForm", action: "inward", item: selectedItem.id })}>Receive stock</button>}
+              <button className={secondary} disabled={busy} onClick={() => persist(
+                (data) => archiveItem(data, selectedItem.id, !selectedItem.archived),
+                selectedItem.archived ? "Inventory item restored." : "Inventory item archived.",
+              )}>{selectedItem.archived ? "Restore item" : "Archive item"}</button>
             </div>
             <DetailsReadout fields={itemFields} details={selectedItem.details} />
             <AttachmentSection current={selectedItem.photos} busy={busy} onSave={(photos, done) => {
@@ -410,7 +495,7 @@ export function Prototype() {
       )}
 
       {workspace && overlay?.type === "entry" && selectedEntry && (
-        <Dialog key={selectedEntry.id} title={actions[selectedEntry.action].name} description={selectedEntry.id + " · " + formatDate(selectedEntry.date)} onClose={() => show()}>
+        <Dialog key={selectedEntry.id} title={actions[selectedEntry.action].name} description={(selectedEntry.handoverId ? selectedEntry.handoverId + " · " : "") + selectedEntry.id + " · " + formatDate(selectedEntry.date)} onClose={() => show()}>
           {displayError}
           <div className="grid gap-5">
             <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3">
@@ -418,6 +503,8 @@ export function Prototype() {
               <Detail label="Quantity" value={selectedEntry.quantity} />
               <Detail label="Status" value={entryBadge(selectedEntry, workspace.entries)} />
               {linkedEmployee && <Detail label="Employee" value={linkedEmployee.name} />}
+              {selectedEntry.department && <Detail label="Department" value={selectedEntry.department} />}
+              {selectedEntry.maintenanceSource && <Detail label="Stock source" value={selectedEntry.maintenanceSource} />}
               {selectedEntry.reference && <Detail label="Reference" value={selectedEntry.reference} />}
               {selectedEntry.action === "assign" && <Detail label="Outstanding quantity" value={openQuantity(selectedEntry, workspace.entries)} />}
               {latestReturn && <Detail label="Latest return" value={formatDate(latestReturn.date)} />}
@@ -430,11 +517,17 @@ export function Prototype() {
             {selectedEntry.action === "assign" && openQuantity(selectedEntry, workspace.entries) > 0 && (
               <div><button className={secondary} onClick={() => show({ type: "entryForm", action: "return", item: selectedEntry.id })}><RotateCcw className="size-4" /> Record return</button></div>
             )}
-            {selectedEntry.action === "maintenance" && !selectedEntry.completed && (
-              <div><button disabled={busy} className={secondary} onClick={() => persist((data) => ({
-                ...data, entries: data.entries.map((entry) => entry.id === selectedEntry.id && !entry.completed ? { ...entry, completed: true, completedAt: dateKey() } : entry),
-              }), "Maintenance complete. Stock is available.")}>Complete maintenance</button></div>
-            )}
+            {selectedEntry.action === "assign" && <HandoverPrint workspace={workspace} entry={selectedEntry} />}
+            {selectedEntry.action === "maintenance" && <MaintenanceControl entry={selectedEntry} busy={busy}
+              change={(stage) => persist((data) => progressMaintenance(data, selectedEntry.id, stage), "Maintenance status updated.")} />}
+            {selectedEntry.action === "inward" && <ReceiptInvoice entry={selectedEntry} busy={busy} onSave={(selected) => {
+              let invoice: File | undefined;
+              persist((data) => ({ ...data, entries: data.entries.map((entry) => entry.id === selectedEntry.id ? { ...entry, invoice } : entry) }),
+                "Invoice attached to " + selectedEntry.id + ".", undefined, async () => {
+                  invoice = await optionalInvoice(selected);
+                  if (!invoice) throw new Error("Choose an invoice PDF.");
+                });
+            }} />}
             <AttachmentSection current={selectedEntry.photos} busy={busy} onSave={(photos, done) => {
               persist((data) => ({ ...data, entries: attachPhotos(data.entries, selectedEntry.id, photos) }), "Photos saved to " + selectedEntry.id + ".", done);
             }} />
@@ -466,6 +559,7 @@ export function Prototype() {
             <DetailsReadout fields={employeeFields} details={selectedEmployee.details} />
             <div><button className={secondary} onClick={() => show({ type: "editEmployee", id: selectedEmployee.id })}>Edit employee details</button></div>
           </div>
+          <div className="mb-4"><EmployeePrint workspace={workspace} employee={selectedEmployee} /></div>
           <h3 className="text-sm font-bold">Assigned equipment</h3>
           <div className="mt-2 divide-y divide-line">
             {workspace.entries.filter((entry) => entry.action === "assign" && entry.employeeId === selectedEmployee.id && openQuantity(entry, workspace.entries) > 0).map((entry) => (

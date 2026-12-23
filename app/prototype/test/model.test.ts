@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachPhotos, balances, dateKey, editEntryDetails, openQuantity, postEntry, type EntryInput } from "../model";
+import { archiveItem, attachPhotos, balances, dateKey, editEntryDetails, openQuantity, postEntry, postHandover, progressMaintenance, type EntryInput } from "../model";
 import { entryFields, readRecordDetails } from "../details";
 import { sampleWorkspace } from "../seed";
 
@@ -89,4 +89,51 @@ test("returns and expected return dates cannot precede their assignment", () => 
   assert.throws(() => editEntryDetails(workspace, "ASN-001", {
     notes: "", reference: "", details: { fields: { expectedReturn: "2000-01-01" }, custom: [] },
   }), /on or after/);
+});
+
+
+
+test("a multi-item handover either posts every line or leaves the workspace unchanged", () => {
+  const source = sampleWorkspace();
+  const draft = input("assign");
+  assert.throws(() => postHandover(source, draft, [
+    { itemId: "ITM-003", quantity: 1 }, { itemId: "ITM-001", quantity: 1 },
+  ]), /Only 0 unit/);
+  assert.equal(balances(source.items[2], source.entries).available, 10);
+  const next = postHandover(source, draft, [{ itemId: "ITM-003", quantity: 1 }, { itemId: "ITM-005", quantity: 2 }]);
+  const group = next.entries.slice(-2);
+  assert.equal(group[0].handoverId, group[1].handoverId);
+  assert.equal(balances(next.items[2], next.entries).available, 9);
+});
+
+test("a department issue uses its own recipient and decrements stock", () => {
+  const source = sampleWorkspace();
+  const request = input("issue", { itemId: "ITM-007", employeeId: "", department: "Administration", quantity: 2 });
+  const next = postEntry(source, request);
+  assert.equal(next.entries.at(-1)?.department, "Administration");
+  assert.equal(next.entries.at(-1)?.employeeId, "");
+  assert.equal(balances(next.items[6], next.entries).available, balances(source.items[6], source.entries).available - 2);
+  assert.throws(() => postEntry(source, { ...request, employeeId: "EMP-001" }), /one employee or/);
+});
+
+test("repair-queue returns cannot be reserved twice and repaired units become available", () => {
+  const source = postEntry(sampleWorkspace(), input("return", { assignmentId: "ASN-001", condition: "Under repair" }));
+  const repair = input("maintenance", { employeeId: "", maintenanceSource: "Repair queue" });
+  const working = postEntry(source, repair);
+  const entry = working.entries.at(-1)!;
+  assert.equal(balances(working.items[0], working.entries).repair, 1);
+  assert.throws(() => postEntry(working, repair), /Only 0 unit/);
+  const inspected = progressMaintenance(working, entry.id, "Under inspection");
+  const finished = progressMaintenance(inspected, entry.id, "Repaired");
+  assert.equal(balances(finished.items[0], finished.entries).available, 1);
+  assert.equal(balances(finished.items[0], finished.entries).repair, 0);
+});
+
+test("archiving protects outstanding equipment and keeps archived codes and records", () => {
+  const source = sampleWorkspace();
+  assert.throws(() => archiveItem(source, "ITM-001", true), /Return assigned equipment/);
+  const archived = archiveItem(source, "ITM-007", true);
+  assert.equal(archived.items[6].id, "ITM-007");
+  assert.throws(() => postEntry(archived, input("issue", { itemId: "ITM-007" })), /Restore this item/);
+  assert.equal(archiveItem(archived, "ITM-007", false).items[6].archived, false);
 });

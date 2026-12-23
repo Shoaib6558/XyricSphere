@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { entryFields, itemFields } from "./details";
 import { DetailsFields } from "./record-details";
 import {
-  actions, balances, conditions, dateKey, nextCode, openQuantity,
-  type Action, type Condition, type Entry, type EntryInput, type Item, type ItemInput, type Kind, type Photo, type Workspace,
+  actions, balances, conditions, dateKey, maintenanceAvailable, maintenanceSources, nextCode, openQuantity,
+  type Action, type Condition, type Entry, type EntryInput, type Item, type ItemInput, type Kind, type MaintenanceSource, type Photo, type Workspace,
 } from "./model";
 import { Badge, Field, fieldClass, PhotoPicker, primary, secondary } from "./ui";
 
@@ -79,7 +79,7 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
           <input type="number" name="minimum" defaultValue={item?.minimum ?? 0} min="0" max="100000" className={fieldClass} required />
         </Field>
       </fieldset>
-      <DetailsFields fields={itemFields} details={item?.details} />
+      <DetailsFields fields={itemFields} details={item?.details} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
       <PhotoPicker photos={photos} onChange={setPhotos} existing={item?.photos.length} busy={busy} />
       <FormActions text={item ? "Save changes" : "Add inventory item"} busy={busy} onClose={onClose} />
     </form>
@@ -87,19 +87,25 @@ export function ItemForm({ workspace, item, busy, onSave, onClose }: {
 }
 
 export function EntryForm({ workspace, action, initialItem, busy, onSave, onClose }: {
-  workspace: Workspace; action: Action; initialItem?: string; busy: boolean; onSave: (entry: EntryInput, data: FormData) => void; onClose: () => void;
+  workspace: Workspace; action: Action; initialItem?: string; busy: boolean; onSave: (entry: EntryInput, data: FormData, extraLines: { itemId: string; quantity: number }[]) => void; onClose: () => void;
 }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selection, setSelection] = useState(initialItem ?? "");
+  const [issueRecipient, setIssueRecipient] = useState("Employee");
+  const [maintenanceSource, setMaintenanceSource] = useState<MaintenanceSource>("Available stock");
+  const [extraLines, setExtraLines] = useState<number[]>([]);
+  const [nextLine, setNextLine] = useState(2);
+  const departments = [...new Set(workspace.employees.map((employee) => employee.department))].sort();
   const assignments = workspace.entries.filter((entry) => entry.action === "assign" && openQuantity(entry, workspace.entries) > 0);
   const selectedAssignment = assignments.find((entry) => entry.id === selection);
   const selectedItem = workspace.items.find((item) => item.id === selection);
   const eligibleItems = workspace.items.filter((item) => {
+    if (item.archived) return false;
     if (action === "inward") return true;
     if (action === "issue") return item.kind === "Consumable";
     return item.kind === "Fixed asset";
   });
-  const requiresEmployee = action === "assign" || action === "issue";
+  const requiresEmployee = action === "assign" || (action === "issue" && issueRecipient === "Employee");
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,12 +115,14 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
       itemId: action === "return" ? "" : selection,
       assignmentId: action === "return" ? selection : "",
       employeeId: value(data, "employee"),
+      department: value(data, "department") || undefined,
+      maintenanceSource: action === "maintenance" ? maintenanceSource : undefined,
       quantity: Number(value(data, "quantity")),
       date: value(data, "date"),
       condition: (value(data, "condition") || "Good") as Condition,
       reference: value(data, "reference"),
       notes: value(data, "notes"),
-    }, data);
+    }, data, extraLines.map((line) => ({ itemId: value(data, "item-" + line), quantity: Number(value(data, "quantity-" + line)) })));
   }
 
   return (
@@ -130,6 +138,28 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
             )) : eligibleItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </Field>
+        {action === "issue" && (
+          <Field label="Issue to">
+            <select className={fieldClass} value={issueRecipient} onChange={(event) => setIssueRecipient(event.target.value)}>
+              <option>Employee</option><option>Department</option>
+            </select>
+          </Field>
+        )}
+        {action === "issue" && issueRecipient === "Department" && (
+          <Field label="Department">
+            <select name="department" defaultValue="" className={fieldClass} required>
+              <option value="" disabled>Choose a department</option>
+              {departments.map((department) => <option key={department}>{department}</option>)}
+            </select>
+          </Field>
+        )}
+        {action === "maintenance" && (
+          <Field label="Stock source">
+            <select className={fieldClass} value={maintenanceSource} onChange={(event) => setMaintenanceSource(event.target.value as MaintenanceSource)}>
+              {maintenanceSources.map((source) => <option key={source}>{source}</option>)}
+            </select>
+          </Field>
+        )}
         {requiresEmployee && (
           <Field label="Employee">
             <select name="employee" defaultValue="" className={fieldClass} required>
@@ -144,6 +174,28 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
         <Field label="Quantity">
           <input type="number" name="quantity" defaultValue="1" min="1" max="100000" className={fieldClass} required />
         </Field>
+        {action === "assign" && (
+          <div className="grid gap-3 sm:col-span-2">
+            {extraLines.map((line, index) => (
+              <div className="grid grid-cols-[1fr_6rem_auto] items-end gap-2" key={line}>
+                <Field label={"Additional item " + (index + 2)}>
+                  <select name={"item-" + line} defaultValue="" className={fieldClass} required>
+                    <option value="" disabled>Choose an item</option>
+                    {eligibleItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
+                <Field label={"Quantity " + (index + 2)}>
+                  <input type="number" name={"quantity-" + line} defaultValue="1" min="1" max="100000" className={fieldClass} required />
+                </Field>
+                <button type="button" className={secondary} aria-label={"Remove item " + (index + 2)}
+                  onClick={() => setExtraLines((current) => current.filter((id) => id !== line))}>×</button>
+              </div>
+            ))}
+            <div><button type="button" className={secondary} disabled={extraLines.length >= 19} onClick={() => {
+              setExtraLines((current) => [...current, nextLine]); setNextLine(nextLine + 1);
+            }}>Add another item</button></div>
+          </div>
+        )}
         {action === "return" && (
           <Field label="Return condition">
             <select name="condition" className={fieldClass}>
@@ -156,6 +208,9 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
             <input name="reference" className={fieldClass} maxLength={70} placeholder="Optional PO or invoice number" />
           </Field>
         )}
+        {action === "inward" && (
+          <Field label="Invoice PDF"><input name="invoiceFile" type="file" accept="application/pdf,.pdf" className={fieldClass} /></Field>
+        )}
         <div className="sm:col-span-2">
           <Field label="Notes">
             <textarea name="notes" className={fieldClass + " resize-y"} rows={2} maxLength={500} />
@@ -163,8 +218,8 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
         </div>
       </fieldset>
       {selectedAssignment && <div><Badge>Remaining: {openQuantity(selectedAssignment, workspace.entries)}</Badge></div>}
-      {selectedItem && action !== "inward" && <div><Badge>Available: {balances(selectedItem, workspace.entries).available}</Badge></div>}
-      <DetailsFields fields={entryFields[action]} />
+      {selectedItem && action !== "inward" && <div><Badge>Available: {action === "maintenance" ? maintenanceAvailable(selectedItem, maintenanceSource, workspace.entries) : balances(selectedItem, workspace.entries).available}</Badge></div>}
+      <DetailsFields fields={entryFields[action]} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
       <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
       <FormActions text={"Post " + actions[action].name.toLowerCase()} busy={busy} onClose={onClose} />
     </form>

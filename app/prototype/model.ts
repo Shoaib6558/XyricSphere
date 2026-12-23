@@ -9,6 +9,8 @@ export const actions = {
 } as const;
 
 export type Action = keyof typeof actions;
+export type MaintenanceSource = "Available stock" | "Damaged stock" | "Repair queue";
+export type MaintenanceStage = "Reported" | "Under inspection" | "Under repair" | "Repaired" | "Unrepairable";
 export type Kind = "Fixed asset" | "Consumable";
 export type Condition = "Good" | "Damaged" | "Under repair" | "Missing" | "Lost";
 export type Photo = { id: string; file: File };
@@ -23,6 +25,7 @@ export type Item = {
   opening: number;
   minimum: number;
   location: string;
+  archived?: boolean;
   details?: RecordDetails;
   photos: Photo[];
 };
@@ -39,12 +42,26 @@ export type Entry = {
   notes: string;
   completed: boolean;
   completedAt?: string;
+  maintenanceSource?: MaintenanceSource;
+  maintenanceStage?: MaintenanceStage;
+  handoverId?: string;
+  department?: string;
+  invoice?: File;
   details?: RecordDetails;
   photos: Photo[];
 };
-export type Workspace = { items: Item[]; entries: Entry[]; employees: Employee[]; categories: Category[] };
+export type Supplier = { id: string; name: string; email: string; phone: string };
+export type AuditEvent = { id: string; at: string; message: string };
+export type Workspace = {
+  items: Item[];
+  entries: Entry[];
+  employees: Employee[];
+  categories: Category[];
+  suppliers?: Supplier[];
+  activity?: AuditEvent[];
+};
 export type ItemInput = Omit<Item, "id">;
-export type EntryInput = Omit<Entry, "id" | "completed" | "completedAt">;
+export type EntryInput = Omit<Entry, "id" | "completed" | "completedAt" | "maintenanceStage" | "handoverId">;
 
 export const conditions: Condition[] = ["Good", "Damaged", "Under repair", "Missing", "Lost"];
 export const numberFormat = new Intl.NumberFormat("en");
@@ -103,10 +120,14 @@ export function balances(item: Item, entries: Entry[]) {
         if (entry.condition === "Under repair") repair += quantity;
         break;
       case "maintenance":
-        if (!entry.completed) {
-          available -= quantity;
-          repair += quantity;
+        switch (entry.maintenanceSource ?? "Available stock") {
+          case "Available stock": available -= quantity; break;
+          case "Damaged stock": damaged -= quantity; break;
+          case "Repair queue": repair -= quantity; break;
         }
+        if (!entry.completed) repair += quantity;
+        else if (entry.maintenanceStage === "Unrepairable") damaged += quantity;
+        else available += quantity;
         break;
     }
   }
@@ -133,8 +154,11 @@ export function addItem(workspace: Workspace, input: ItemInput, itemId?: string)
     }
   }
 
+  if (itemId && !original) throw new Error("This item is unavailable.");
+
   const item = {
     ...input,
+    archived: original?.archived,
     serial: input.kind === "Fixed asset" ? input.serial : "",
     id: original?.id ?? nextCode("ITM", workspace.items),
     opening: original?.opening ?? input.opening,
@@ -164,8 +188,15 @@ export function postEntry(workspace: Workspace, input: EntryInput): Workspace {
   }
   checkExpectedReturn(action, date, input.details);
   if (!item) throw new Error("Choose an inventory item.");
-  if ((action === "assign" || action === "issue") && !workspace.employees.some((employee) => employee.id === employeeId)) {
-    throw new Error("Choose an employee.");
+  if (item.archived && action !== "return") throw new Error("Restore this item before posting a new stock entry.");
+  const employee = workspace.employees.find((record) => record.id === employeeId);
+  const department = input.department?.trim() ?? "";
+  if (action === "assign" && !employee) throw new Error("Choose an employee.");
+  if (action === "issue") {
+    const departmentExists = department !== "" && workspace.employees.some((record) => record.department === department);
+    if (employeeId ? !employee || department !== "" : !departmentExists) {
+      throw new Error("Choose one employee or an existing department.");
+    }
   }
   if ((action === "assign" || action === "maintenance") && item.kind !== "Fixed asset") {
     throw new Error("Choose a fixed asset.");
@@ -173,8 +204,13 @@ export function postEntry(workspace: Workspace, input: EntryInput): Workspace {
   if (action === "issue" && item.kind !== "Consumable") throw new Error("Choose a consumable item.");
 
   const stock = balances(item, workspace.entries);
-  if ((action === "assign" || action === "issue" || action === "maintenance") && quantity > stock.available) {
+  if ((action === "assign" || action === "issue") && quantity > stock.available) {
     throw new Error("Only " + stock.available + " unit(s) are available.");
+  }
+  const source = input.maintenanceSource ?? "Available stock";
+  if (action === "maintenance") {
+    const maximum = maintenanceAvailable(item, source, workspace.entries);
+    if (quantity > maximum) throw new Error("Only " + maximum + " unit(s) can be taken from " + source.toLowerCase() + ".");
   }
   if (action === "inward" && item.serial && stock.total + quantity > 1) {
     throw new Error("Use a separate inventory item for each serialized unit.");
@@ -185,6 +221,9 @@ export function postEntry(workspace: Workspace, input: EntryInput): Workspace {
     id: nextCode(actions[action].prefix, workspace.entries),
     itemId: item.id,
     employeeId,
+    department: action === "return" ? assignment?.department ?? employee?.department : employee?.department ?? (department || undefined),
+    maintenanceSource: action === "maintenance" ? source : undefined,
+    maintenanceStage: action === "maintenance" ? "Reported" : undefined,
     completed: false,
   };
   return { ...workspace, entries: [...workspace.entries, entry] };
@@ -225,4 +264,81 @@ export function attachPhotos<T extends { id: string; photos: Photo[] }>(records:
 
 export function mostRecent(entries: Entry[]) {
   return [...entries].reverse().sort((left, right) => right.date.localeCompare(left.date));
+}
+
+
+
+export const maintenanceSources: MaintenanceSource[] = ["Available stock", "Damaged stock", "Repair queue"];
+
+export function maintenanceAvailable(item: Item, source: MaintenanceSource, entries: Entry[]) {
+  const stock = balances(item, entries);
+  if (source === "Damaged stock") {
+    const unrepairable = entries.reduce((sum, entry) => {
+      return entry.itemId === item.id && entry.maintenanceStage === "Unrepairable" ? sum + entry.quantity : sum;
+    }, 0);
+    return stock.damaged - unrepairable;
+  }
+  if (source === "Repair queue") {
+    const reserved = entries.reduce((sum, entry) => {
+      return entry.action === "maintenance" && entry.itemId === item.id && !entry.completed ? sum + entry.quantity : sum;
+    }, 0);
+    return stock.repair - reserved;
+  }
+  return stock.available;
+}
+
+export function maintenanceStatus(entry: Entry): MaintenanceStage {
+  return entry.maintenanceStage ?? (entry.completed ? "Repaired" : "Reported");
+}
+
+export function maintenanceOptions(entry: Entry): MaintenanceStage[] {
+  switch (maintenanceStatus(entry)) {
+    case "Reported": return ["Under inspection", "Under repair", "Repaired", "Unrepairable"];
+    case "Under inspection": return ["Under repair", "Repaired", "Unrepairable"];
+    case "Under repair": return ["Repaired", "Unrepairable"];
+    default: return [];
+  }
+}
+
+export function progressMaintenance(workspace: Workspace, id: string, stage: MaintenanceStage): Workspace {
+  const entry = workspace.entries.find((row) => row.id === id && row.action === "maintenance");
+  if (!entry || !maintenanceOptions(entry).includes(stage)) throw new Error("Choose a valid next maintenance status.");
+  const completed = stage === "Repaired" || stage === "Unrepairable";
+  return {
+    ...workspace,
+    entries: workspace.entries.map((row) => row.id === id ? {
+      ...row, maintenanceStage: stage, completed, completedAt: completed ? dateKey() : undefined,
+    } : row),
+  };
+}
+
+export function archiveItem(workspace: Workspace, id: string, archived: boolean): Workspace {
+  const item = workspace.items.find((current) => current.id === id);
+  if (!item) throw new Error("This item is unavailable.");
+  const stock = balances(item, workspace.entries);
+  if (archived && (stock.assigned > 0 || stock.repair > 0)) {
+    throw new Error("Return assigned equipment and finish maintenance before archiving this item.");
+  }
+  return { ...workspace, items: workspace.items.map((current) => current.id === id ? { ...current, archived } : current) };
+}
+
+export function postHandover(workspace: Workspace, draft: EntryInput, lines: { itemId: string; quantity: number }[]): Workspace {
+  if (draft.action !== "assign" || lines.length === 0 || lines.length > 20) {
+    throw new Error("Choose between one and twenty items for a handover.");
+  }
+  if (new Set(lines.map((line) => line.itemId)).size !== lines.length) throw new Error("Enter each item once per handover.");
+  const code = nextCode("HDO", workspace.entries.map((entry) => ({ id: entry.handoverId ?? "" })));
+  return lines.reduce((current, line, index) => {
+    const posted = postEntry(current, { ...draft, ...line, photos: index === 0 ? draft.photos : [] });
+    const entry = posted.entries.at(-1)!;
+    return { ...posted, entries: [...posted.entries.slice(0, -1), { ...entry, handoverId: code }] };
+  }, workspace);
+}
+
+export function assignedEquipment(workspace: Workspace, employeeId: string) {
+  return workspace.entries.flatMap((entry) => {
+    if (entry.action !== "assign" || entry.employeeId !== employeeId) return [];
+    const quantity = openQuantity(entry, workspace.entries);
+    return quantity > 0 ? [{ entry, quantity }] : [];
+  });
 }

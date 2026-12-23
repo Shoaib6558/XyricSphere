@@ -22,19 +22,21 @@
     "test": "node --import tsx --test server/api/test/*.test.ts app/prototype/test/*.test.ts"
   },
   "dependencies": {
+    "lucide-react": "^1.56.0",
     "next": "16.5.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "lucide-react": "^1.56.0"
+    "read-excel-file": "9.3.32",
+    "write-excel-file": "4.1.23"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@tailwindcss/postcss": "^4.3.3",
+    "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.3",
-    "typescript": "~5.9.3",
     "tsx": "^4.20.6",
-    "drizzle-kit": "^0.31.11"
+    "typescript": "~5.9.3"
   }
 }
