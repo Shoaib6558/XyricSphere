@@ -1,0 +1,46 @@
+# XyricSphere phase status
+
+The assessment starts from standalone commit `24541b4`. Status describes delivery of each phase as a whole, including persistent and authorized workflows where applicable.
+
+| Phase | Status | Evidence or gap |
+| --- | --- | --- |
+| P0 Requirements and architecture | IMPLEMENTED | Assessment, target layout, ERDs, dependencies, security, deployment and risk review documented. Owner approval pending. |
+| P1 UI and design system | PARTIALLY IMPLEMENTED | Prototype and navigation exist. Layout cutover and design system acceptance remain. |
+| P2 Authentication and organization | PARTIALLY IMPLEMENTED | Shared Redis sessions and four fixed account roles. Organization and branch management and configurable grants remain. |
+| P3 Employee management | PARTIALLY IMPLEMENTED | Browser employee directory and clearance. Independent persistent employee master remains. |
+| P4 Inventory and asset master | PARTIALLY IMPLEMENTED | Shared category hierarchy and catalogue with optional private photos. Persistent serialized assets and full editing remain. |
+| P5 Assignments and returns | PARTIALLY IMPLEMENTED | Browser posting and disposition workflows. Protected server posting and durable handover evidence remain. |
+| P6 Procurement and stock | PARTIALLY IMPLEMENTED | Shared receipts and basic consumable issues are transactional. Persistent suppliers and purchase workflows remain. |
+| P7 Maintenance and lifecycle | PARTIALLY IMPLEMENTED | Browser maintenance states. Persistent lifecycle and depreciation remain. |
+| P8 Reporting and analytics | PARTIALLY IMPLEMENTED | Full-screen browser reports and shared current valuation. Protected historical reports and export parity remain. |
+| P9 Testing and private deployment | PARTIALLY IMPLEMENTED | Existing tests, builds and health checks. Repeatable private deployment and recovery acceptance remain. |
+
+Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLEMENTED`, `PARTIALLY IMPLEMENTED`, `TESTING`, `APPROVED`, `BLOCKED`.
+
+## Technical risk register
+
+| Priority | Risk | Mitigation and phase |
+| --- | --- | --- |
+| High | One deployed organization today. Introducing shared hosting without scoped keys and queries could expose records. | P2 adds memberships and scoped queries, migrates legacy records to their organization, and tests cross-organization access and exports before opening multi-organization use. |
+| High | Browser-only workflow guards provide no concurrent integrity for shared assignment and returns. | P4–P7 add transactional stock and lifecycle rules with concurrent assignment, issue and return tests. |
+| High | Hosting outside loopback changes the HTTPS cookie and proxy path, and media needs a trusted private HTTPS endpoint. | P2 and P9 verify proxy trust, session cookies, login throttling, and object storage connectivity inside the actual container topology. |
+| High | A database restore could leave missing private attachments or orphaned objects. | P4 and P9 align database and object recovery, reconcile references and drill a restore. |
+| Medium | Directory moves can break npm workspace resolution, migration paths, open shortcuts and preview startup. | P1 reviews tracked moves and tests root commands, both startup paths and a dedicated database upgrade. Preserve the local web origin. |
+| Medium | Historical value totals may diverge between views and exports, especially with unpriced items and multiple currencies. | P8 defines valuation, cutoff, organization timezone and currency rules with fixtures, and compares report output to ledger entries. |
+| Medium | The prototype can be mistaken for the shared application. | Keep demo labeling and synthetic data explicit. Route operational users to the protected application during release acceptance. |
+
+## Verification
+
+- `npm.cmd test` passed all 26 existing tests. `npm.cmd run typecheck` and `npm.cmd run build:api` passed.
+- `npm.cmd ci --offline --no-audit --no-fund` and `npm.cmd run build:web` passed in an isolated export of the baseline with its own dependencies. The in-place web build encountered a log locked by the running preview.
+- The existing preview responded with HTTP 200 for `/` and `/shared-workspace`. These requests verify reachable pages. Database-backed workflow integration and the production recovery drill remain phase gates.
+
+## Phase 0 acceptance
+
+- [x] Assessed the source, dependencies, migrations, tests and operating guides in the standalone repository.
+- [x] Recorded the current and target structures and the layout migration approach.
+- [x] Recorded requirements, architecture, database relationships, module dependencies, access boundaries and private deployment.
+- [x] Recorded P0–P9 dependencies, technical risks, testing strategy and release gates.
+- [ ] Owner approves Phase 0 and authorizes P1.
+
+See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

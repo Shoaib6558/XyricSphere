@@ -1,6 +1,6 @@
 # XyricSphere development roadmap
 
-XyricSphere is a standalone npm workspace with the same technology choices as Nexora ERP. Next.js, React, TypeScript, Tailwind CSS, and shadcn/ui support the frontend. An independent Express API owns business logic and access control. PostgreSQL with Drizzle owns business records. Redis stores sessions, BullMQ handles background jobs, and private S3-compatible storage holds images and documents. Recharts supports the reporting UI.
+The current roadmap and implementation status are in the [Phase 0 module roadmap](documentation/XYRIC_SPHERE_MODULE_ROADMAP.md) and [phase status](documentation/PHASE_STATUS.md). The earlier delivery plan below is retained for project history.
 
 | Phase | Scope and acceptance criteria | Status |
 | --- | --- | --- |

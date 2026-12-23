@@ -4,6 +4,10 @@ XyricSphere is a standalone HR inventory and office asset management application
 
 The Next.js app currently runs an interactive prototype with sample inventory, employees, posting, stock reports, and photo attachments. Its demo records and photos are stored in this browser through IndexedDB. The independent Express API also supports a shared workspace with Redis login, a PostgreSQL catalogue, stock posting, server audit history, and private attachments when S3-compatible storage is configured. See [Shared workspace](docs/shared-workspace.md) for setup and the workflows available in each mode.
 
+## Phase 0 development directive
+
+Review the [repository assessment and requested folder structure](documentation/XYRIC_SPHERE_ARCHITECTURE.md), the [software requirements](documentation/XYRIC_SPHERE_SRS.md), and the [phase status and approval checklist](documentation/PHASE_STATUS.md). The requested repository layout is planned for P1, after Phase 0 approval.
+
 ## Start here
 
 1. Follow the [developer setup guide](docs/developer-setup.md) to run the web app, API, and an isolated local database.
