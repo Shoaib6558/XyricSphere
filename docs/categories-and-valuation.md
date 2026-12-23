@@ -16,6 +16,8 @@ Each currency has a separate total. Units without a usable price and currency ar
 
 ## Run reports
 
+Open **Reports** in the main sidebar, then select a report from the secondary list to preview it. On narrow screens, the report list opens as a drawer and closes when you choose a report. Use **Browse reports** to reopen it.
+
 - **Inventory value and quantity** gives quantities, cost source, and value by item.
 - **Value by main category** and **Value by subcategory** group quantity and value by category and currency.
 - **Quantity by category and subcategory** breaks units down by stock status.

@@ -8,7 +8,7 @@ import { actions, balances, maintenanceStatus, mostRecent, openQuantity, type En
 import { card, Empty, Field, fieldClass, secondary } from "./ui";
 import { downloadCsv, downloadWorkbook, printDocument, type ReportValue } from "./workbooks";
 
-const reports = {
+export const reports = {
   balances: "Stock balance report",
   ...valuationReports,
   register: "Complete inventory register",
@@ -26,7 +26,7 @@ const reports = {
   activity: "Prototype change history",
 };
 
-type Report = keyof typeof reports;
+export type Report = keyof typeof reports;
 type Filters = { from: string; to: string; employee: string; department: string; category: string; subcategory: string; item: string; status: string; kind: string; currency: string };
 const initial: Filters = { from: "", to: "", employee: "", department: "", category: "", subcategory: "", item: "", status: "", kind: "", currency: "" };
 const stockReports: Report[] = ["balances", "register", "available", "low", "damaged"];
@@ -122,10 +122,9 @@ function reportData(workspace: Workspace, report: Report, filter: Filters): { he
       entry.id, entry.date, itemName, employee, department, actions[entry.action].verb, quantity, status]) };
 }
 
-export function Reports({ workspace, initialReport = "balances", initialEmployee = "" }: {
-  workspace: Workspace; initialReport?: Report; initialEmployee?: string;
+export function Reports({ workspace, report, initialEmployee = "" }: {
+  workspace: Workspace; report: Report; initialEmployee?: string;
 }) {
-  const [report, setReport] = useState<Report>(initialReport);
   const [filter, setFilter] = useState({ ...initial, employee: initialEmployee });
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -162,11 +161,6 @@ export function Reports({ workspace, initialReport = "balances", initialEmployee
       </div>
       {error && <p className="px-5 pb-3 text-sm text-danger" role="alert">{error}</p>}
       <div className="grid gap-3 border-t border-line bg-canvas/50 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
-        <Field label="Report">
-          <select className={fieldClass} value={report} onChange={(event) => { setReport(event.target.value as Report); setFilter(initial); }}>
-            {Object.entries(reports).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </Field>
         {!isStock && <>
           <Field label="From date"><input type="date" className={fieldClass} value={filter.from} max={filter.to || undefined} onChange={(event) => update("from", event.target.value)} /></Field>
           <Field label="To date"><input type="date" className={fieldClass} value={filter.to} min={filter.from || undefined} onChange={(event) => update("to", event.target.value)} /></Field>

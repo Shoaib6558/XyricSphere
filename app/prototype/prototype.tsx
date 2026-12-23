@@ -2,7 +2,7 @@
 
 import {
   ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing,
-  Check, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Menu, Package, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
+  Check, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Menu, Package, PanelLeftOpen, Plus, RotateCcw, Search, Store, Tag, Upload, Users, Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -20,7 +20,8 @@ import {
   type Action, type Entry, type EntryInput, type ItemInput, type Photo, type Workspace,
 } from "./model";
 import { EmployeePrint, HandoverPrint, MaintenanceControl, optionalInvoice, ReceiptInvoice, Suppliers, WorkbookImport } from "./operations";
-import { Reports } from "./reports";
+import { ReportMenu, ReportSidebar } from "./report-menu";
+import { Reports, type Report } from "./reports";
 import { importInventory } from "./workbooks";
 import { updateWorkspace } from "./storage";
 import { Badge, card, Dialog, Empty, Field, fieldClass, PhotoGallery, PhotoPicker, primary, secondary } from "./ui";
@@ -83,7 +84,7 @@ const pageCopy: Record<View, [string, string]> = {
   return: ["Asset returns", "Record returns and their physical condition."],
   issue: ["Consumables", "Issue supplies and review consumption by employee."],
   maintenance: ["Asset maintenance", "Track items in maintenance and return them to available stock when complete."],
-  reports: ["Reports", "Review current inventory balances and export a stock report."],
+  reports: ["Reports", "Choose a report to preview its data, apply filters, and export the results."],
   activity: ["Inventory activity", "Review posted receipts, assignments, returns, issues, and maintenance."],
 };
 
@@ -182,13 +183,16 @@ export function Prototype() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [inventoryCategory, setInventoryCategory] = useState("");
-  const [reportStart, setReportStart] = useState<"balances" | "register" | "valuation" | "employeeValue">("balances");
+  const [selectedReport, setSelectedReport] = useState<Report>();
+  const [reportMenuOpen, setReportMenuOpen] = useState(false);
+  const [compactReports, setCompactReports] = useState(false);
   const [reportEmployee, setReportEmployee] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const working = useRef(false);
   const main = useRef<HTMLElement>(null);
+  const reportListToggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -206,17 +210,54 @@ export function Prototype() {
     return () => clearTimeout(timeout);
   }, [notice]);
 
+  useEffect(() => {
+    const viewport = window.matchMedia("(width < 64rem)");
+    const update = () => setCompactReports(viewport.matches);
+    update();
+    viewport.addEventListener("change", update);
+    return () => viewport.removeEventListener("change", update);
+  }, []);
+
   function navigate(next: View, inventoryFilter = "all", category = "") {
+    setOverlay(undefined);
+    if (next === "reports" && view === "reports") {
+      setReportMenuOpen(true);
+      return;
+    }
     setView(next);
-    setReportStart("balances");
+    setSelectedReport(undefined);
+    setReportMenuOpen(next === "reports");
     setReportEmployee("");
     setSearch("");
     setFilter(inventoryFilter);
     setInventoryCategory(category);
-    setOverlay(undefined);
     setError("");
     window.scrollTo({ top: 0 });
     main.current?.focus();
+  }
+
+  function openReport(report: Report, employee = "") {
+    navigate("reports");
+    setSelectedReport(report);
+    setReportEmployee(employee);
+    setReportMenuOpen(!compactReports);
+  }
+
+  function closeReportMenu() {
+    setReportMenuOpen(false);
+    requestAnimationFrame(() => reportListToggle.current?.focus());
+  }
+
+  function chooseReport(report: Report) {
+    if (report !== selectedReport) {
+      setSelectedReport(report);
+      setReportEmployee("");
+    }
+    if (compactReports) {
+      setReportMenuOpen(false);
+      requestAnimationFrame(() => main.current?.focus());
+    }
+    window.scrollTo({ top: 0 });
   }
 
   function show(next?: Overlay) {
@@ -418,49 +459,76 @@ export function Prototype() {
           </div>
         </header>
 
-        <main id="workspace-main" ref={main} tabIndex={-1} className="mx-auto max-w-[96rem] px-4 pt-6 pb-10 outline-none sm:px-6 lg:px-7 lg:pt-7">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1 className="text-[1.9rem] leading-tight font-bold tracking-[-0.042em] sm:text-[2.3rem]">{title}</h1>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{summary}</p>
+        <div className={view === "reports" && reportMenuOpen ? "lg:grid lg:grid-cols-[15.25rem_minmax(0,1fr)]" : undefined}>
+          {view === "reports" && reportMenuOpen && !compactReports && (
+            <ReportSidebar current={selectedReport} onSelect={chooseReport} onClose={closeReportMenu} />
+          )}
+          <main id="workspace-main" ref={main} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[96rem] px-4 pt-6 pb-10 outline-none sm:px-6 lg:px-7 lg:pt-7">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-[1.9rem] leading-tight font-bold tracking-[-0.042em] sm:text-[2.3rem]">{title}</h1>
+                <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{summary}</p>
+              </div>
+              <div data-no-print className="flex items-center gap-3">
+                {view === "dashboard" && <span className="hidden text-xs font-medium text-muted md:block">{currentDate}</span>}
+                {view === "inventory" && workspace && <>
+                  <button type="button" onClick={() => show({ type: "importInventory" })} className={secondary}><Upload className="size-4" aria-hidden="true" /> Import Excel</button>
+                  <button type="button" onClick={() => openReport("register")} className={secondary}>Inventory register</button>
+                </>}
+                {view === "reports" ? (
+                  <button ref={reportListToggle} type="button" onClick={() => setReportMenuOpen((open) => !open)} aria-expanded={reportMenuOpen} className={secondary}>
+                    <PanelLeftOpen className="size-4" aria-hidden="true" /> {reportMenuOpen ? "Hide report list" : "Browse reports"}
+                  </button>
+                ) : (
+                  <button type="button" onClick={openPrimary} disabled={!workspace} className={primary}><Plus className="size-4" aria-hidden="true" />{primaryLabel}</button>
+                )}
+              </div>
             </div>
-            <div data-no-print className="flex items-center gap-3">
-              {view === "dashboard" && <span className="hidden text-xs font-medium text-muted md:block">{currentDate}</span>}
-              {view === "inventory" && workspace && <>
-                <button type="button" onClick={() => show({ type: "importInventory" })} className={secondary}><Upload className="size-4" aria-hidden="true" /> Import Excel</button>
-                <button type="button" onClick={() => { navigate("reports"); setReportStart("register"); }} className={secondary}>Inventory register</button>
-              </>}
-              <button type="button" onClick={openPrimary} disabled={!workspace} className={primary}><Plus className="size-4" aria-hidden="true" />{primaryLabel}</button>
-            </div>
-          </div>
 
-          {!overlay && displayError}
-          {!workspace && !error && <div className={card}><Empty>Loading workspace…</Empty></div>}
-          {workspace && view === "dashboard" && (
-            <Dashboard workspace={workspace} viewInventory={(low, category) => navigate("inventory", low ? "low" : "all", category)}
-              viewValuation={() => { navigate("reports"); setReportStart("valuation"); }} viewActivity={() => navigate("activity")} openEntry={openEntry} />
-          )}
-          {workspace && view === "inventory" && (
-            <InventoryList key={inventoryCategory} workspace={workspace} categoryFocus={inventoryCategory} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
-          )}
-          {workspace && (view === "activity" || isAction(view)) && (
-            <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
-          )}
-          {workspace && view === "employees" && (
-            <EmployeeDirectory workspace={workspace} openEmployee={(id) => show({ type: "employee", id })} />
-          )}
-          {workspace && view === "categories" && (
-            <MainCategoryDirectory workspace={workspace} openInventory={openCategoryInventory}
-              addSubcategory={(parentId) => show({ type: "newSubcategory", parentId })} />
-          )}
-          {workspace && view === "subcategories" && (
-            <SubcategoryDirectory workspace={workspace} openInventory={openCategoryInventory} />
-          )}
-          {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
-          {workspace && view === "reports" && <Reports workspace={workspace} initialReport={reportStart} initialEmployee={reportEmployee} />}
-          <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>
-        </main>
+            {!overlay && displayError}
+            {!workspace && !error && <div className={card}><Empty>Loading workspace…</Empty></div>}
+            {workspace && view === "dashboard" && (
+              <Dashboard workspace={workspace} viewInventory={(low, category) => navigate("inventory", low ? "low" : "all", category)}
+                viewValuation={() => openReport("valuation")} viewActivity={() => navigate("activity")} openEntry={openEntry} />
+            )}
+            {workspace && view === "inventory" && (
+              <InventoryList key={inventoryCategory} workspace={workspace} categoryFocus={inventoryCategory} search={search} onSearch={setSearch} filter={filter} onFilter={setFilter} onDetail={(id) => show({ type: "item", id })} />
+            )}
+            {workspace && (view === "activity" || isAction(view)) && (
+              <EntryList workspace={workspace} search={search} onSearch={setSearch} action={view === "activity" ? undefined : view} openEntry={openEntry} />
+            )}
+            {workspace && view === "employees" && (
+              <EmployeeDirectory workspace={workspace} openEmployee={(id) => show({ type: "employee", id })} />
+            )}
+            {workspace && view === "categories" && (
+              <MainCategoryDirectory workspace={workspace} openInventory={openCategoryInventory}
+                addSubcategory={(parentId) => show({ type: "newSubcategory", parentId })} />
+            )}
+            {workspace && view === "subcategories" && (
+              <SubcategoryDirectory workspace={workspace} openInventory={openCategoryInventory} />
+            )}
+            {workspace && view === "suppliers" && <Suppliers records={workspace.suppliers ?? []} open={(id) => show({ type: "supplier", id })} />}
+            {workspace && view === "reports" && (selectedReport ? (
+              <Reports key={selectedReport + ":" + reportEmployee} workspace={workspace} report={selectedReport} initialEmployee={reportEmployee} />
+            ) : (
+              <section className={card + " grid justify-items-center gap-2 px-4 py-16 text-center sm:px-6"}>
+                <span className="grid size-11 place-items-center rounded-xl bg-tint text-brand">
+                  <ChartNoAxesColumnIncreasing aria-hidden="true" className="size-5" />
+                </span>
+                <h2 className="mt-1 text-lg font-bold">Select a report to preview</h2>
+                <p className="text-sm text-muted">Choose a report type from the report list.</p>
+              </section>
+            ))}
+            <p className="mt-5 text-xs text-muted">Prototype data is stored in this browser. <Link href="/shared-workspace" className="font-semibold text-brand hover:underline">Open shared workspace</Link></p>
+          </main>
+        </div>
       </div>
+
+      {view === "reports" && reportMenuOpen && compactReports && (
+        <Dialog key="report-menu" title="Report types" placement="left" onClose={closeReportMenu}>
+          <ReportMenu current={selectedReport} onSelect={chooseReport} />
+        </Dialog>
+      )}
 
       {overlay?.type === "navigation" && (
         <Dialog key="navigation" title="Navigate workspace" onClose={() => show()}>
@@ -639,7 +707,7 @@ export function Prototype() {
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <EmployeePrint workspace={workspace} employee={selectedEmployee} />
-            <button className={secondary} onClick={() => { navigate("reports"); setReportStart("employeeValue"); setReportEmployee(selectedEmployee.id); }}>
+            <button className={secondary} onClick={() => openReport("employeeValue", selectedEmployee.id)}>
               View employee value report
             </button>
           </div>

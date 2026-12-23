@@ -36,10 +36,14 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="px-5 py-10 text-center text-sm text-muted">{children}</p>;
 }
 
-export function Dialog({ title, description, onClose, children }: {
-  title: string; description?: string; onClose: () => void; children: ReactNode;
+export function Dialog({ title, description, onClose, children, placement = "center" }: {
+  title: string; description?: string; onClose: () => void; children: ReactNode; placement?: "center" | "left";
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const dimensions = placement === "left"
+    ? "inset-y-0 left-0 m-0 h-dvh max-h-dvh w-[min(22rem,calc(100%-2rem))] rounded-r-xl border"
+    : "m-auto max-h-[90dvh] w-[min(42rem,calc(100%-2rem))] rounded-2xl border";
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -48,13 +52,13 @@ export function Dialog({ title, description, onClose, children }: {
   return (
     <dialog
       ref={dialog}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="m-auto max-h-[90dvh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-navy-deep/55"
+      className={dimensions + " overflow-y-auto border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-navy-deep/55"}
     >
       <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4 sm:px-6">
         <div>
-          <h2 id="dialog-title" className="text-xl font-bold tracking-tight">{title}</h2>
+          <h2 id={titleId} className="text-xl font-bold tracking-tight">{title}</h2>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}
         </div>
         <button type="button" aria-label="Close dialog" onClick={onClose} className="shrink-0 rounded-md p-2 text-muted hover:bg-canvas">
