@@ -3,41 +3,41 @@
 @theme {
   --font-sans: "Manrope Variable", "Segoe UI Variable", "Segoe UI", "Trebuchet MS", sans-serif;
   --font-mono: "Cascadia Mono", ui-monospace, monospace;
-  --color-canvas: #f3f6f5;
+  --color-canvas: #f3f5fc;
   --color-surface: #ffffff;
-  --color-ink: #172d30;
-  --color-muted: #485f62;
-  --color-soft: #596f71;
-  --color-line: #d5e0de;
-  --color-brand: #12635e;
-  --color-brand-hover: #0c4d4a;
-  --color-tint: #e3f1ed;
-  --color-navy: #174348;
-  --color-navy-deep: #102f34;
-  --color-sidebar-text: #b5cecb;
-  --color-sidebar-active: #245054;
+  --color-ink: #101735;
+  --color-muted: #455377;
+  --color-soft: #596688;
+  --color-line: #d7def0;
+  --color-brand: #0039fd;
+  --color-brand-hover: #002cc7;
+  --color-tint: #e8edff;
+  --color-navy: #101943;
+  --color-navy-deep: #070c29;
+  --color-sidebar-text: #bac5ec;
+  --color-sidebar-active: #1a2c66;
   --color-success: #16674b;
   --color-success-bg: #e7f6ed;
   --color-warning: #88520c;
   --color-warning-bg: #fff2d9;
   --color-danger: #a63042;
   --color-danger-bg: #fff0f2;
-  --color-violet: #585b7f;
-  --color-violet-bg: #edecf6;
-  --color-chart-blue: #197971;
-  --color-chart-light: #d0a461;
-  --color-brass: #e5c284;
-  --color-chart-slate: #647590;
-  --color-chart-jade: #6aac9b;
-  --color-chart-clay: #b77059;
-  --shadow-panel: 0 1px 2px #102f3408, 0 9px 22px #102f3406;
+  --color-violet: #6542a5;
+  --color-violet-bg: #f0eafe;
+  --color-chart-blue: #0039fd;
+  --color-chart-light: #708dfd;
+  --color-accent: #e7f962;
+  --color-chart-slate: #4c5795;
+  --color-chart-jade: #38978c;
+  --color-chart-clay: #c57b4b;
+  --shadow-panel: 0 1px 2px #070c2908, 0 9px 22px #070c2906;
 }
 
 @layer base {
   button, select { cursor: pointer; }
   button:disabled, select:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; }
-  aside.bg-navy-deep :focus-visible { outline-color: var(--color-brass); }
+  aside.bg-navy-deep :focus-visible, .bg-navy-deep > a:focus-visible { outline-color: var(--color-accent); }
   h1, h2, h3 { text-wrap: balance; }
 }
 

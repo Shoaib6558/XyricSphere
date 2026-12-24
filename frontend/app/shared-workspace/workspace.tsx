@@ -334,8 +334,8 @@ export function SharedWorkspace() {
   }
   return (
     <>
-      {!account ? <main className="mx-auto grid min-h-dvh max-w-md content-center gap-5 px-5 py-7">
-        <Image src={signInLogo} alt="XyricSphere" className="mx-auto h-auto w-48 rounded-2xl" sizes="192px" />
+      {!account ? <main className="grid min-h-dvh grid-cols-[minmax(0,26rem)] content-center justify-center gap-5 bg-navy-deep px-5 py-7">
+        <Image src={signInLogo} alt="XyricSphere" className="mx-auto h-auto w-48" sizes="192px" />
         {feedback}
           <form onSubmit={signIn} className={card + " grid max-w-md gap-4 p-5"}>
             <h2 className="text-lg font-bold">Sign in</h2>
@@ -344,7 +344,7 @@ export function SharedWorkspace() {
             <button className={primary} disabled={busy}>{busy ? "Checking workspace…" : "Sign in"}</button>
           </form>
 
-        <Link href="/" className="text-sm font-semibold text-brand hover:underline">Demo workspace</Link>
+        <Link href="/" className="justify-self-center text-sm font-semibold text-sidebar-text hover:text-white hover:underline">Demo workspace</Link>
       </main> : data && <SharedShell user={account} view={view} preview={preview} navigate={navigate} busy={busy}
         onExpired={expireSession} openItem={openItem} signOut={() => void run(async () => {
           await request("/session", "DELETE", {});

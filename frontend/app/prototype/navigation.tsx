@@ -66,8 +66,8 @@ export function Navigation<T extends string>({ view, onNavigate, groups, mobile 
       <li key={page}>
         <button type="button" aria-current={active ? "page" : undefined} onClick={() => onNavigate(page)}
           className={rowClass + (active ? selected : idle)}>
-          {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brass" />}
-          <Icon className={"size-[17px] shrink-0 " + (active && !mobile ? "text-brass" : "")} aria-hidden="true" strokeWidth={1.8} /> {label}
+          {active && <span aria-hidden="true" className={"absolute inset-y-1.5 left-0 w-[3px] rounded-r-full " + (mobile ? "bg-brand" : "bg-accent")} />}
+          <Icon className={"size-[17px] shrink-0 " + (active && !mobile ? "text-accent" : "")} aria-hidden="true" strokeWidth={1.8} /> {label}
         </button>
       </li>
     );

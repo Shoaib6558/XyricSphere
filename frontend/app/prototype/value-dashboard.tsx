@@ -66,7 +66,7 @@ export function ValueDashboard({ workspace, openCategory, openReport }: {
           { label: "Consumables value", value: summary?.consumables, icon: Package, main: false },
         ].map(({ label, value, icon: Icon, main }) => (
           <div key={label} className={"min-w-0 px-4 py-4 sm:px-5 " + (main ? "bg-linear-to-br from-navy-deep to-brand-hover text-white" : "border-b border-line bg-tint/45 sm:border-r sm:border-b-0")}>
-            <div className={"flex items-center gap-2 text-xs font-semibold " + (main ? "text-brass" : "text-muted")}>
+            <div className={"flex items-center gap-2 text-xs font-semibold " + (main ? "text-accent" : "text-muted")}>
               <Icon aria-hidden="true" className="size-4 shrink-0" /> {label}
             </div>
             <p className="mt-3 text-[1.35rem] leading-tight font-extrabold tracking-tight wrap-break-word tabular-nums lg:text-[1.62rem]">

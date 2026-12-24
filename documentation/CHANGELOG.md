@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Matched the workspace and sign-in colors to the nine-tile logo with deep navy, cobalt, periwinkle, and lime accents.
+
 - Applied the nine-tile XyricSphere logo to sign-in, navigation, and the browser tab.
 
 - Updated the XyricSphere logo, browser icon, and shared color theme with deep teal, brass accents, and a coordinated chart palette.
