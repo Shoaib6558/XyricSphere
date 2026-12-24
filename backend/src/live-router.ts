@@ -7,7 +7,9 @@ import { createClient } from "redis";
 import { eq } from "drizzle-orm";
 import { permissionLabels, roles, schema, type Permission } from "@xyric-sphere/db";
 import { z } from "zod";
-import { liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.js";
+import { itemArchive, itemUpdate, liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.js";
+import { assetFilters, assetUpdate, liveAssets } from "./live-assets.js";
+import { liveItemSettings } from "./live-item-settings.js";
 import { liveMedia, mediaTypes } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
@@ -25,7 +27,7 @@ declare global {
     interface Locals { account: SessionAccount }
   }
 }
-const mediaParent = z.object({ type: z.enum(["item", "movement"]), id: z.uuid() });
+const mediaParent = z.object({ type: z.enum(["item", "movement", "asset"]), id: z.uuid() });
 
 function problem(response: Response, status: number, title: string) {
   response.status(status).type("application/problem+json").json({ status, title });
@@ -45,6 +47,9 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   const organization = liveOrganization(db);
   const employees = liveEmployees(db);
   const catalog = (response: Response) => liveCatalog(db, response.locals.account.organizationId);
+  const itemSettings = (response: Response) => liveItemSettings(db, response.locals.account.organizationId);
+  const assets = (response: Response) => liveAssets(db, response.locals.account.organizationId);
+  const canManageCatalogue = allows("catalogue.write");
   const cookieName = config.secure ? "__Host-xyric.sid" : "xyric.sid";
   const cookie = { httpOnly: true, secure: config.secure, sameSite: "lax" as const, path: "/" };
 
@@ -122,7 +127,7 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   router.use(access);
   router.get("/session", (_request, response) => { response.json(response.locals.account); });
   router.get("/categories", canReadInventory, async (_request, response) => { response.json(await catalog(response).categories()); });
-  router.post("/categories", allows("catalogue.write"), async (request, response) => {
+  router.post("/categories", canManageCatalogue, async (request, response) => {
     const input = newCategory.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter a category name and choose a main category if needed."); return; }
     response.status(201).json(await catalog(response).addCategory(input.data, response.locals.account));
@@ -135,19 +140,59 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
       sub: z.uuid().optional(),
       search: z.string().trim().max(120).optional(),
       kind: z.enum(schema.inventoryKind.enumValues).optional(),
+      archived: z.enum(["true", "false"]).optional(),
     }).safeParse(request.query);
     if (!filters.success) { problem(response, 400, "Choose a valid page, search, and catalogue filter."); return; }
-    response.json(await catalog(response).list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind));
+    response.json(await catalog(response).list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind, filters.data.archived === "true"));
   });
-  router.post("/items", allows("catalogue.write"), async (request, response) => {
+  router.post("/items", canManageCatalogue, async (request, response) => {
     const input = newItem.safeParse(request.body);
     if (!input.success) { problem(response, 400, "Enter a name, category, and tracking type. Optional cost needs a currency."); return; }
     response.status(201).json(await catalog(response).add(input.data, response.locals.account));
   });
+  router.patch("/categories/:id", canManageCatalogue, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = z.object({ name: z.string().trim().min(1).max(90) }).strict().safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Enter a valid category name."); return; }
+    response.json(await itemSettings(response).renameCategory(id.data, input.data.name, response.locals.account));
+  });
+  router.get("/items/:id", canReadInventory, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid item."); return; }
+    response.json(await itemSettings(response).get(id.data));
+  });
+  router.patch("/items/:id", canManageCatalogue, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = itemUpdate.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Enter valid item details and a current revision."); return; }
+    response.json(await itemSettings(response).update(id.data, input.data, response.locals.account));
+  });
+  router.patch("/items/:id/archive", canManageCatalogue, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = itemArchive.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose an item and a current revision."); return; }
+    response.json(await itemSettings(response).archive(id.data, input.data, response.locals.account));
+  });
+  router.get("/assets", canReadInventory, async (request, response) => {
+    const filters = assetFilters.safeParse(request.query);
+    if (!filters.success) { problem(response, 400, "Choose valid asset filters."); return; }
+    response.json(await assets(response).list(filters.data));
+  });
+  router.get("/assets/:id", canReadInventory, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid asset."); return; }
+    response.json(await assets(response).get(id.data));
+  });
+  router.patch("/assets/:id", canManageCatalogue, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = assetUpdate.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Enter valid asset details and a current revision."); return; }
+    response.json(await assets(response).update(id.data, input.data, response.locals.account));
+  });
   router.get("/movements", canReadInventory, async (_request, response) => { response.json(await catalog(response).history()); });
   router.post("/movements", allows("stock.post"), async (request, response) => {
     const input = newMovement.safeParse(request.body);
-    if (!input.success) { problem(response, 400, "Enter an item, quantity, date, and reference. Optional receipt cost needs a currency."); return; }
+    if (!input.success) { problem(response, 400, "Enter valid stock details. Use unique serial numbers and pair receipt cost with currency."); return; }
     const value = await catalog(response).post(input.data, response.locals.account);
     response.status(value.replayed ? 200 : 201).json(value.entry);
   });

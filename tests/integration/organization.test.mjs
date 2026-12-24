@@ -77,6 +77,12 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
     [oldAttachment, oldItem, admin]);
   await migrateThrough(db, 5);
   await pool.query("update organization_roles set permissions = array_append(permissions, 'audit.read') where \"organizationId\" = $1 and key = 'hr_officer'", [defaultOrganizationId]);
+  await migrateThrough(db, 6);
+  const pooledItem = randomUUID();
+  await pool.query("insert into inventory_items (id,\"organizationId\",code,name,\"categoryId\",kind) values ($1,$2,'ITM-951','Existing pooled equipment',$3,'fixed_asset')",
+    [pooledItem, defaultOrganizationId, oldCategory]);
+  await pool.query("insert into stock_movements (\"organizationId\",\"idempotencyKey\",\"itemId\",kind,quantity,\"postingDate\",reference,\"actorId\") values ($1,$2,$3,'receipt',2,'2026-01-01','Legacy pooled receipt',$4)",
+    [defaultOrganizationId, randomUUID(), pooledItem, admin]);
   await migrate(db, { migrationsFolder });
   await migrate(db, { migrationsFolder });
 
@@ -278,6 +284,91 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
     assert.deepEqual((await list(first, path + "/history")).rows.map((event) => event.action), ["restored", "archived", "updated", "created"]);
     await change(first, "/roles/viewer/permissions", 200, { permissions: [] });
     await request(readOnly, path, 403);
+  });
+
+
+  await context.test("serialized receipts reconcile to the ledger and keep asset media within the organization", async () => {
+    const existing = await list(first, "/items/" + pooledItem);
+    assert.equal(existing.serialized, false);
+    assert.equal(existing.available, 2);
+    await change(first, "/items/" + pooledItem, 409, {
+      name: existing.name, categoryId: oldCategory, kind: "fixed_asset", serialized: true, revision: existing.revision,
+    });
+    const data = {
+      categoryId: oldCategory, name: "Portable test equipment", kind: "fixed_asset", serialized: true,
+      description: "Fixture", brand: "Example", model: "V1", sku: "PART-100", unit: "Each", minimumStock: 2, locationId: location.id,
+    };
+    await create(readOnly, "/items", data, 403);
+    await create(first, "/items", { ...data, kind: "consumable" }, 400);
+    const item = await create(first, "/items", data);
+    const partnerItem = await create(second, "/items", { ...data, categoryId: secondCategory.id, locationId: null });
+    await request(second, "/items/" + item.id, 404);
+    const renamed = await (await change(first, "/categories/" + oldCategory, 200, { name: "Legacy unique category renamed" })).json();
+    assert.equal(renamed.id, oldCategory);
+    await change(second, "/categories/" + oldCategory, 404, { name: "Rejected" });
+
+    const updated = await (await change(first, "/items/" + item.id, 200, { ...data, revision: item.revision, model: "V2" })).json();
+    assert.equal(updated.code, item.code);
+    assert.equal((await list(first, "/items?search=PART-100")).rows[0].id, item.id);
+    await change(first, "/items/" + item.id, 409, { ...data, revision: item.revision });
+    await change(first, "/items/" + item.id + "/archive", 200, { revision: updated.revision, archived: true });
+    assert.equal((await list(first, "/items?archived=true")).rows[0].id, item.id);
+    assert.equal((await list(first, "/items?search=PART-100")).rows.length, 0);
+    const serialized = {
+      idempotencyKey: randomUUID(), itemId: item.id, kind: "receipt", quantity: 2, postingDate: "2026-01-02",
+      reference: "Serialized fixture", supplierReference: "Supplier document 2", warrantyUntil: "2027-01-02",
+    };
+    await create(first, "/movements", { ...serialized, serialNumbers: ["SER-001", "SER-002"] }, 409);
+    await change(first, "/items/" + item.id + "/archive", 200, { revision: updated.revision + 1, archived: false });
+    await create(first, "/movements", serialized, 409);
+    await create(first, "/movements", { ...serialized, serialNumbers: ["SER-001"] }, 409);
+    await create(first, "/movements", { ...serialized, serialNumbers: ["SER-001", "ser-001"] }, 400);
+    const receipt = await create(first, "/movements", { ...serialized, serialNumbers: ["SER-001", "SER-002"] });
+    const replay = await create(first, "/movements", { ...serialized, serialNumbers: ["ser-002", "ser-001"] }, 200);
+    assert.equal(replay.id, receipt.id);
+    await create(first, "/movements", { ...serialized, serialNumbers: ["SER-001", "SER-X"] }, 409);
+    const duplicate = { ...serialized, idempotencyKey: randomUUID(), reference: "Reject duplicate", serialNumbers: ["ser-001", "SER-X"] };
+    await create(first, "/movements", duplicate, 409);
+    const [firstAsset, nextAsset] = (await list(first, "/assets?itemId=" + item.id)).rows;
+    assert.equal(firstAsset.code, "AST-001");
+    assert.equal(nextAsset.serialNumber, "SER-002");
+    assert.equal(firstAsset.location, "Records Room");
+    assert.equal(firstAsset.warrantyUntil, "2027-01-02");
+    assert.equal((await list(first, "/items/" + item.id)).available, 2);
+    assert.equal((await list(first, "/movements")).filter((row) => row.reference === duplicate.reference).length, 0);
+    assert.equal((await list(first, "/assets?search=ser-001")).rows.length, 1);
+    await change(first, "/items/" + item.id + "/archive", 409, { revision: updated.revision + 2, archived: true });
+    await create(first, "/movements", { ...serialized, idempotencyKey: randomUUID(), itemId: oldItem, serialNumbers: ["New-A", "New-B"] }, 409);
+    await create(second, "/movements", { ...serialized, itemId: partnerItem.id, serialNumbers: ["SER-001", "SER-002"] });
+    assert.equal((await list(second, "/assets")).rows[0].code, "AST-001");
+    await request(second, "/assets/" + firstAsset.id, 404);
+    await change(second, "/assets/" + firstAsset.id, 404, { revision: 1, warrantyUntil: null, notes: "Denied" });
+    await change(first, "/assets/" + firstAsset.id, 200, { revision: 1, warrantyUntil: "2028-01-02", notes: "Supporting details" });
+    await change(first, "/assets/" + firstAsset.id, 409, { revision: 1, warrantyUntil: null, notes: null });
+    const detail = await list(first, "/assets/" + firstAsset.id);
+    assert.equal(detail.notes, "Supporting details");
+    assert.deepEqual(detail.history.map((event) => event.action), ["asset.updated", "asset.registered"]);
+
+    const race = await Promise.all(["SER-RACE", "ser-race"].map((serial) =>
+      fetch(origin + "/api/v1/live/movements", {
+        method: "POST", headers: { origin, cookie: first.cookie, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ ...serialized, idempotencyKey: randomUUID(), quantity: 1, serialNumbers: [serial] }),
+      })));
+    assert.deepEqual(race.map((result) => result.status).sort(), [201, 409]);
+    const raceAssets = (await list(first, "/assets?search=ser-race")).rows;
+    assert.equal(raceAssets.length, 1);
+    assert.equal(raceAssets[0].code, "AST-003");
+    assert.equal((await list(first, "/items/" + item.id)).available, 3);
+
+    for (const target of ["movement/" + receipt.id, "asset/" + firstAsset.id]) {
+      const id = randomUUID();
+      const options = { method: "POST", headers: { "Content-Type": "image/png", "X-Attachment-Id": id, "X-Filename": "fixture.png" }, body: png };
+      await send("/attachments/" + target, 201, { ...options, cookie: first.cookie });
+      assert.equal((await list(first, "/attachments/" + target))[0].id, id);
+      await request(second, "/attachment-file/" + id, 404);
+      assert.deepEqual(Buffer.from(await (await request(first, "/attachment-file/" + id)).arrayBuffer()), png);
+    }
   });
 
   await request(first, "/session", 204, "DELETE", {});

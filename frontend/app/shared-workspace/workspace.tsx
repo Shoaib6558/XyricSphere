@@ -10,17 +10,19 @@ import { CategoryFields } from "../prototype/category-fields";
 import { moneyLabel } from "../prototype/valuation";
 import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
+import { AssetDirectory } from "./assets";
+import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
 import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
-import { Badge, card, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
 
-const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "" };
+const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "", archived: "" };
 
 type Account = { id: string; email: string; displayName: string; role: string };
 type Session = Account & { organizationId: string; organizationName: string; roleName: string; permissions: string[] };
-type Category = { id: string; name: string; parentId?: string | null };
-type Item = { id: string; code: string; name: string; category: string; categoryId: string; kind: "fixed_asset" | "consumable"; available: number; unitCostMinor?: number | null; currency?: string | null };
+type Category = InventoryCategory;
+type Item = CatalogueItem;
 type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
 type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
@@ -31,16 +33,6 @@ function formValues(event: FormEvent<HTMLFormElement>) {
   return Object.fromEntries(new FormData(event.currentTarget).entries());
 }
 
-function unitCost(price: FormDataEntryValue | undefined, currency: FormDataEntryValue | undefined) {
-  const amount = String(price ?? "").trim();
-  const code = String(currency ?? "").trim().toUpperCase();
-  if (!amount && !code) return {};
-  if (!/^\d{1,8}(\.\d{1,2})?$/.test(amount) || !/^[A-Z]{3}$/.test(code)) {
-    throw new Error("Enter a unit cost and three-letter currency code together.");
-  }
-  return { unitCostMinor: Math.round(Number(amount) * 100), currency: code };
-}
-
 export function SharedWorkspace() {
   const [employeeDirectoryOpen, setEmployeeDirectoryOpen] = useState(false);
   const [account, setAccount] = useState<Session>();
@@ -48,8 +40,12 @@ export function SharedWorkspace() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [main, setMain] = useState("");
-  const [sub, setSub] = useState("");
+  const [stockItem, setStockItem] = useState("");
+  const [stockKind, setStockKind] = useState("receipt");
+  const [assetsOpen, setAssetsOpen] = useState(false);
+  const [assetsRefresh, setAssetsRefresh] = useState(0);
+  const [itemDetail, setItemDetail] = useState<ItemDetail>();
+  const [itemEditing, setItemEditing] = useState(false);
   const [catalogueFilter, setCatalogueFilter] = useState(emptyCatalogueFilter);
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [movementQuery, setMovementQuery] = useState("");
@@ -62,6 +58,13 @@ export function SharedWorkspace() {
     setAccount(undefined);
     setData(undefined);
     setEmployeeDirectoryOpen(false);
+    setAssetsOpen(false);
+    setItemDetail(undefined);
+    setItemEditing(false);
+    setAttachmentView(undefined);
+    setStockItem("");
+    setStockKind("receipt");
+    pending.current = undefined;
   }, []);
 
   function failure(error: unknown) {
@@ -75,6 +78,7 @@ export function SharedWorkspace() {
     if (filters.sub) query.set("sub", filters.sub);
     if (filters.search) query.set("search", filters.search);
     if (filters.kind) query.set("kind", filters.kind);
+    if (filters.archived) query.set("archived", filters.archived);
     const canRead = user.permissions.includes("inventory.read");
     const [items, categories, movements, accounts, audit, capabilities, valuation, organization, directory] = await Promise.all([
       canRead ? request<ItemPage>("/items?" + query.toString()) : Promise.resolve({ rows: [], page: 1, hasMore: false }),
@@ -168,10 +172,11 @@ export function SharedWorkspace() {
 
   function createItem(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const { attachment, price, currency, ...body } = formValues(event);
+    event.preventDefault();
     if (!account) return;
     void run(async () => {
-      const created = await request<{ id: string; name: string }>("/items", "POST", { ...body, categoryId: sub || main, ...unitCost(price, currency) });
+      const { body, attachment } = itemInput(form);
+      const created = await request<{ id: string; name: string }>("/items", "POST", body);
       await attachOnSave({ type: "item", id: created.id, title: created.name }, attachment);
       form.reset();
       setNotice("Inventory item created.");
@@ -181,12 +186,15 @@ export function SharedWorkspace() {
 
   function postStock(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
-    const { attachment, price, currency, ...values } = formValues(event);
+    const { attachment, price, currency, serials, locationId, supplierReference, warrantyUntil, ...values } = formValues(event);
     if (!account) return;
     let cost: ReturnType<typeof unitCost> = {};
     try { cost = unitCost(price, currency); }
     catch (error) { failure(error); return; }
-    const body = { ...values, ...cost, quantity: Number(values.quantity) };
+    const serialNumbers = String(serials ?? "").split(/\r?\n/).map((serial) => serial.trim()).filter(Boolean);
+    const body = { ...values, ...cost, quantity: Number(values.quantity),
+      locationId: locationId || undefined, supplierReference: supplierReference || undefined, warrantyUntil: warrantyUntil || undefined,
+      serialNumbers: serialNumbers.length ? serialNumbers : undefined };
     const input = JSON.stringify(body);
     if (pending.current?.input !== input) pending.current = { input, id: crypto.randomUUID() };
     const idempotencyKey = pending.current.id;
@@ -195,8 +203,56 @@ export function SharedWorkspace() {
       pending.current = undefined;
       await attachOnSave({ type: "movement", id: created.id, title: String(values.reference) }, attachment);
       form.reset();
+      setStockItem("");
+      setStockKind("receipt");
+      if (serialNumbers.length) setAssetsRefresh((value) => value + 1);
       setNotice("Stock movement posted.");
       setData(await readData(account, data?.items.page));
+    });
+  }
+
+  function openItem(id: string) {
+    void run(async () => {
+      setItemDetail(await request<ItemDetail>("/items/" + id));
+      setItemEditing(false);
+    });
+  }
+
+  function saveItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!account || !itemDetail) return;
+    void run(async () => {
+      const { body, attachment } = itemInput(form);
+      await request("/items/" + itemDetail.id, "PATCH", { ...body, revision: itemDetail.revision });
+      await attachOnSave({ type: "item", id: itemDetail.id, title: String(body.name) }, attachment);
+      setItemEditing(false);
+      setItemDetail(await request<ItemDetail>("/items/" + itemDetail.id));
+      setData(await readData(account, data?.items.page));
+      setNotice("Item details saved.");
+    });
+  }
+
+  function archiveItem() {
+    if (!account || !itemDetail) return;
+    void run(async () => {
+      const archived = !itemDetail.archivedAt;
+      await request("/items/" + itemDetail.id + "/archive", "PATCH", { archived, revision: itemDetail.revision });
+      setItemDetail(await request<ItemDetail>("/items/" + itemDetail.id));
+      setData(await readData(account, data?.items.page));
+      setNotice(archived ? "Item archived." : "Item restored.");
+    });
+  }
+
+  function renameCategory(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const { categoryId, name } = formValues(event);
+    if (!account) return;
+    void run(async () => {
+      await request("/categories/" + categoryId, "PATCH", { name });
+      form.reset();
+      setData(await readData(account, data?.items.page));
+      setNotice("Category renamed.");
     });
   }
 
@@ -221,6 +277,9 @@ export function SharedWorkspace() {
     });
   }
 
+  const postingItems = data?.items.rows.filter((item) => !item.archivedAt) ?? [];
+  const selectedStockItem = postingItems.find((item) => item.id === stockItem);
+  const serialReceipt = stockKind === "receipt" && selectedStockItem?.serialized;
   const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
     && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movement.action === "receipt" ? "Receipt" : "Consumable issue")) ?? [];
   const canRead = account?.permissions.includes("inventory.read");
@@ -267,51 +326,51 @@ export function SharedWorkspace() {
             </>}
             {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
             {canRead && <>
+            <div><button className={secondary} aria-expanded={assetsOpen} aria-controls="shared-assets"
+              onClick={() => setAssetsOpen((open) => !open)}>Asset register</button></div>
+            {assetsOpen && <AssetDirectory locations={data.organization.locations} refresh={assetsRefresh} editable={Boolean(canEditCatalogue)}
+              photos={data.attachments} onAttachment={(record) => setAttachmentView({ record })} onExpired={expireSession} />}
             <SharedValuation categories={data.categories} rows={data.valuation} />
             {(canEditCatalogue || canPostStock) && (
               <div className="grid gap-4 md:grid-cols-2">
                 {canEditCatalogue && <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className={card + " grid content-start gap-3 p-5"}>
                   <h2 id="create-catalogue-item" className="text-lg font-extrabold tracking-tight">Add catalogue item</h2>
-                  <Field label="Item name"><input className={fieldClass} name="name" maxLength={100} required /></Field>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <CategoryFields categories={data.categories} main={main} sub={sub} required
-                      onMain={(id) => { setMain(id); setSub(""); }} onSub={setSub} />
-                  </div>
-                  <Field label="Tracking type">
-                    <select className={fieldClass} name="kind"><option value="fixed_asset">Fixed asset</option><option value="consumable">Consumable</option></select>
-                  </Field>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Field label="Purchase price per unit"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
-                    <Field label="Currency code"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
-                  </div>
-                  {data.attachments && canUpload && <Field label="Item photo"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp" /></Field>}
+                  <InventoryItemFields categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)} />
                   <button className={primary} disabled={busy}>Add item</button>
                 </form>}
                 {canPostStock && <form onSubmit={postStock} aria-labelledby="post-shared-stock" className={card + " grid content-start gap-3 p-5"}>
                   <h2 id="post-shared-stock" className="text-lg font-extrabold tracking-tight">Post stock movement</h2>
                   <Field label="Inventory item">
-                    <select className={fieldClass} name="itemId" defaultValue="" required>
+                    <select className={fieldClass} name="itemId" value={stockItem} onChange={(event) => {
+                      const id = event.target.value;
+                      setStockItem(id);
+                      if (postingItems.find((entry) => entry.id === id)?.kind !== "consumable") setStockKind("receipt");
+                    }} required>
                       <option disabled value="">Select an item from this page</option>
-                      {data.items.rows.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
+                      {postingItems.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
                     </select>
                   </Field>
                   <div className="grid grid-cols-2 gap-2">
-                    <Field label="Movement"><select className={fieldClass} name="kind"><option value="receipt">Stock receipt</option><option value="consumable_issue">Consumable issue</option></select></Field>
-                    <Field label="Quantity"><input className={fieldClass} name="quantity" type="number" min="1" max="100000" defaultValue="1" required /></Field>
+                    <Field label="Movement"><select className={fieldClass} name="kind" value={stockKind} onChange={(event) => setStockKind(event.target.value)}><option value="receipt">Stock receipt</option><option value="consumable_issue" disabled={Boolean(selectedStockItem && selectedStockItem.kind !== "consumable")}>Consumable issue</option></select></Field>
+                    <Field label="Quantity"><input className={fieldClass} name="quantity" type="number" min="1" max={serialReceipt ? 100 : 100000} defaultValue="1" required /></Field>
                     <Field label="Posting date"><input className={fieldClass} name="postingDate" type="date" defaultValue={dateKey()} required /></Field>
                     <Field label="Reference"><input className={fieldClass} name="reference" maxLength={100} required /></Field>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  {serialReceipt && <Field label="Serial numbers"><textarea name="serials" className={fieldClass} rows={4} required placeholder="One serial number per received unit" /></Field>}
+                  {stockKind === "receipt" && <div className="grid gap-2 sm:grid-cols-2">
                     <Field label="Receipt unit cost"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
                     <Field label="Receipt currency"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
-                  </div>
+                    <StorageLocationField locations={data.organization.locations} label="Receipt location" />
+                    <Field label="Supplier reference"><input className={fieldClass} name="supplierReference" maxLength={100} /></Field>
+                    {serialReceipt && <Field label="Warranty expiry"><input className={fieldClass} name="warrantyUntil" type="date" /></Field>}
+                  </div>}
                   {data.attachments && canUpload && <Field label="Stock photo or PDF"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
-                  <button className={primary} disabled={busy || !data.items.rows.length}>Post movement</button>
+                  <button className={primary} disabled={busy || !postingItems.length}>Post movement</button>
                 </form>}
               </div>
             )}
             {canEditCatalogue && <details className={card + " p-4"}>
-              <summary className="cursor-pointer font-semibold">Add main category or subcategory</summary>
+              <summary className="cursor-pointer font-semibold">Manage main categories and subcategories</summary>
               <form onSubmit={createCategory} aria-label="Add category" className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <Field label="Category name"><input name="name" className={fieldClass} maxLength={90} required /></Field>
                 <Field label="Parent category"><select name="parentId" className={fieldClass}>
@@ -319,6 +378,17 @@ export function SharedWorkspace() {
                   {mainCategories(data.categories).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select></Field>
                 <button className={primary} disabled={busy}>Save category</button>
+              </form>
+              <form onSubmit={renameCategory} aria-label="Rename category" className="mt-3 grid items-end gap-3 border-t border-line pt-3 sm:grid-cols-[1fr_1fr_auto]">
+                <Field label="Category to rename"><select name="categoryId" className={fieldClass} defaultValue="" required>
+                  <option value="">Choose a category</option>
+                  {data.categories.map((category) => {
+                    const path = categoryPath(data.categories, category.id);
+                    return <option key={category.id} value={category.id}>{[path.main?.name, path.sub?.name].filter(Boolean).join(" / ")}</option>;
+                  })}
+                </select></Field>
+                <Field label="New category name"><input className={fieldClass} name="name" maxLength={90} required /></Field>
+                <button className={secondary} disabled={busy}>Rename category</button>
               </form>
             </details>}
             <section className={card + " overflow-hidden"} aria-labelledby="live-catalogue">
@@ -345,6 +415,10 @@ export function SharedWorkspace() {
                   filters={<>
                     <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
                       onMain={(id) => filterCatalogue({ ...catalogueFilter, main: id, sub: "" })} onSub={(id) => filterCatalogue({ ...catalogueFilter, sub: id })} />
+                    <Field label="Catalogue view"><select className={fieldClass} value={catalogueFilter.archived}
+                      onChange={(event) => filterCatalogue({ ...catalogueFilter, archived: event.target.value })}>
+                      <option value="">Current items</option><option value="true">Archived items</option>
+                    </select></Field>
                     <Field label="Tracking type">
                       <select className={fieldClass} disabled={busy} value={catalogueFilter.kind} onChange={(event) => filterCatalogue({ ...catalogueFilter, kind: event.target.value })}>
                         <option value="">All tracking types</option><option value="fixed_asset">Fixed asset</option><option value="consumable">Consumable</option>
@@ -356,7 +430,9 @@ export function SharedWorkspace() {
               <Table name="Shared catalogue" empty={Object.values(catalogueFilter).some(Boolean) ? "No catalogue items match your filters." : "No catalogue items yet."} headers={["Code", "Item", "Main category", "Subcategory", "Tracking", "Available", "Stock value", ...(data.attachments ? ["Files"] : [])]}
                 rows={data.items.rows.map((item) => {
                   const { main, sub } = categoryPath(data.categories, item.categoryId);
-                  return [item.code, item.name, main?.name ?? item.category, sub?.name ?? "None", item.kind === "consumable" ? "Consumable" : "Fixed asset", item.available,
+                  return [item.code, <button key="item" className="text-left font-bold text-brand hover:underline" disabled={busy} onClick={() => openItem(item.id)}>{item.name}</button>,
+                    main?.name ?? item.category, sub?.name ?? "None", item.kind === "consumable" ? "Consumable" : item.serialized ? "Serialized" : "Fixed asset",
+                    item.minimumStock > 0 && item.available <= item.minimumStock ? <span key="low-stock" className="flex flex-wrap items-center gap-2">{item.available}<Badge tone="amber">Low stock</Badge></span> : item.available,
                     item.unitCostMinor != null && item.currency ? moneyLabel(BigInt(item.unitCostMinor) * BigInt(item.available), item.currency) : "Unpriced",
                   ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + item.name}
                     onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button>] : [])];
@@ -404,6 +480,36 @@ export function SharedWorkspace() {
           </>
         )}
       </main>
+      {itemDetail && account && data && (
+        <Dialog title={itemDetail.name} description={itemDetail.code} onClose={() => { if (!busy) { setItemDetail(undefined); setItemEditing(false); setError(""); } }}>
+          {error && <p className="mb-3 text-sm text-danger" role="alert">{error}</p>}
+          {notice && <p className="mb-3 text-sm text-success" role="status">{notice}</p>}
+          {itemEditing ? <form onSubmit={saveItem} className="grid gap-3">
+            <InventoryItemFields key={itemDetail.revision} record={itemDetail} categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)} />
+            <div className="flex flex-wrap gap-2">
+              <button className={primary} disabled={busy}>Save item details</button>
+              <button type="button" className={secondary} disabled={busy} onClick={() => setItemEditing(false)}>Cancel</button>
+            </div>
+          </form> : <div className="grid gap-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge>{itemDetail.kind === "consumable" ? "Consumable" : itemDetail.serialized ? "Serialized fixed asset" : "Fixed asset by quantity"}</Badge>
+              {itemDetail.archivedAt && <Badge tone="neutral">Archived</Badge>}
+            </div>
+            <dl className="grid gap-3 rounded-xl border border-line p-4 text-sm sm:grid-cols-2">
+              {[["Available", itemDetail.available], ["Minimum stock", itemDetail.minimumStock], ["SKU", itemDetail.sku],
+                ["Unit of measurement", itemDetail.unit], ["Brand", itemDetail.brand], ["Model", itemDetail.model],
+                ["Storage location", itemDetail.location], ["Description", itemDetail.description]].map(([label, value]) =>
+                <div key={label}><dt className="font-semibold text-muted">{label}</dt><dd className="mt-1 wrap-break-word">{value ?? "—"}</dd></div>)}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              {canEditCatalogue && !itemDetail.archivedAt && <button type="button" className={primary} disabled={busy} onClick={() => { setNotice(""); setItemEditing(true); }}>Edit item</button>}
+              {canEditCatalogue && <button type="button" className={secondary} disabled={busy || (!itemDetail.archivedAt && itemDetail.available !== 0)}
+                onClick={archiveItem}>{itemDetail.archivedAt ? "Restore item" : "Archive item"}</button>}
+              {data.attachments && <button type="button" className={secondary} onClick={() => setAttachmentView({ record: { type: "item", id: itemDetail.id, title: itemDetail.name } })}>Item photos</button>}
+            </div>
+          </div>}
+        </Dialog>
+      )}
       {attachmentView && account && (
         <SharedAttachments key={attachmentView.record.id} target={attachmentView.record} initial={attachmentView.pending}
           canUpload={Boolean(canUpload)} onClose={() => setAttachmentView(undefined)} />

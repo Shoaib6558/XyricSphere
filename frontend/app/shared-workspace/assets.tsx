@@ -1,0 +1,128 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { FilterToolbar, SearchField } from "../prototype/filter-controls";
+import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { request, RequestError } from "./request";
+import type { AttachmentRecord } from "./attachments";
+import type { InventoryLocation } from "./inventory-fields";
+
+type Asset = {
+  id: string; code: string; serialNumber: string; item: string; itemCode: string; location: string | null;
+  receiptId: string; receiptReference: string; postingDate: string; supplierReference: string | null;
+  warrantyUntil: string | null; notes: string | null; revision: number;
+};
+type Details = Asset & { history: { id: string; action: string; actor: string; createdAt: string }[] };
+type AssetPage = { rows: Asset[]; page: number; hasMore: boolean };
+
+export function AssetDirectory({ locations, refresh, editable, photos, onAttachment, onExpired }: {
+  locations: InventoryLocation[]; refresh: number; editable: boolean; photos: boolean;
+  onAttachment: (record: AttachmentRecord) => void; onExpired: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [location, setLocation] = useState("");
+  const [page, setPage] = useState(1);
+  const [results, setResults] = useState<AssetPage>();
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [details, setDetails] = useState<Details>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ page: String(page), search });
+    if (location) query.set("locationId", location);
+    setLoading(true);
+    setListError("");
+    request<AssetPage>("/assets?" + query, "GET", undefined, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setResults(value); })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof RequestError && reason.status === 401) onExpired();
+        setListError(reason instanceof Error ? reason.message : "Could not load assets.");
+        setResults(undefined);
+      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [page, search, location, refresh, onExpired]);
+
+  async function open(id: string, changes?: object) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (changes) await request("/assets/" + id, "PATCH", changes);
+      setDetails(await request<Details>("/assets/" + id));
+    } catch (reason) {
+      if (reason instanceof RequestError && reason.status === 401) onExpired();
+      setError(reason instanceof Error ? reason.message : "Could not open the asset.");
+    } finally { setBusy(false); }
+  }
+
+  const rows = results?.rows ?? [];
+  return <section id="shared-assets" className={card + " min-w-0 overflow-hidden"} aria-labelledby="asset-register-title">
+    <h2 className="px-5 pt-5 text-lg font-extrabold" id="asset-register-title">Individual assets</h2>
+    <FilterToolbar
+      search={<SearchField label="Search individual assets" placeholder="Serial number, asset code, or item" value={search}
+        onChange={(value) => { setPage(1); setSearch(value.slice(0, 120)); }} />}
+      summary={loading ? "Loading assets…" : rows.length + (rows.length === 1 ? " asset on this page" : " assets on this page")}
+      onReset={search || location ? () => { setPage(1); setSearch(""); setLocation(""); } : undefined}
+      filters={<Field label="Filter asset location"><select className={fieldClass} value={location}
+        onChange={(event) => { setPage(1); setLocation(event.target.value); }}>
+        <option value="">All locations</option>
+        {locations.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
+      </select></Field>}
+    />
+    {listError && <p className="px-5 pb-4 text-sm text-danger" role="alert">{listError}</p>}
+    {error && !details && <p className="px-5 pb-4 text-sm text-danger" role="alert">{error}</p>}
+    {rows.length ? <div className="overflow-x-auto">
+      <table className="w-full min-w-[32rem] text-left text-sm" aria-label="Individual assets">
+        <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>
+          {["Asset code", "Serial number", "Catalogue item", "Receipt", "Location"].map((label) => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
+        </tr></thead>
+        <tbody className="divide-y divide-line">{rows.map((asset) => <tr key={asset.id}>
+          <td className="px-4 py-3"><button type="button" className="font-bold text-brand hover:underline" disabled={busy}
+            onClick={() => void open(asset.id)}>{asset.code}</button></td>
+          <td className="px-4 py-3">{asset.serialNumber}</td><td className="px-4 py-3">{asset.item}</td>
+          <td className="px-4 py-3">{asset.receiptReference}</td><td className="px-4 py-3">{asset.location || "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : !loading && !listError && <Empty>{search || location ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}</Empty>}
+    {(page > 1 || results?.hasMore) && <div className="flex items-center justify-end gap-2 border-t border-line p-4 text-sm">
+      <button className={secondary} disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <span>Page {page}</span>
+      <button className={secondary} disabled={loading || !results?.hasMore} onClick={() => setPage(page + 1)}>Next</button>
+    </div>}
+    {details && <Dialog title={details.code} description={details.item} onClose={() => { if (!busy) setDetails(undefined); }}>
+      <div className="grid gap-4">
+        {error && <p className="text-sm text-danger" role="alert">{error}</p>}
+        <dl className="grid gap-3 rounded-xl border border-line p-4 text-sm sm:grid-cols-2">
+          {[["Serial number", details.serialNumber], ["Receipt", details.receiptReference], ["Received on", details.postingDate],
+            ["Storage location", details.location], ["Supplier reference", details.supplierReference],
+            ["Warranty expiry", details.warrantyUntil], ["Notes", details.notes]].map(([label, value]) =>
+            <div key={label}><dt className="font-semibold text-muted">{label}</dt><dd className="mt-1 wrap-break-word">{value || "—"}</dd></div>)}
+        </dl>
+        {photos && <div className="flex flex-wrap gap-2">
+          <button className={secondary} onClick={() => onAttachment({ type: "asset", id: details.id, title: details.code })}>Asset photos</button>
+          <button className={secondary} onClick={() => onAttachment({ type: "movement", id: details.receiptId, title: details.receiptReference })}>Receipt attachments</button>
+        </div>}
+        {editable && <form key={details.revision} className="grid gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          void open(details.id, { revision: details.revision, warrantyUntil: values.get("warrantyUntil") || null, notes: values.get("notes") || null });
+        }}>
+          <Field label="Update warranty expiry"><input className={fieldClass} name="warrantyUntil" type="date" defaultValue={details.warrantyUntil ?? ""} /></Field>
+          <Field label="Asset notes"><textarea className={fieldClass} name="notes" defaultValue={details.notes ?? ""} rows={2} maxLength={1000} /></Field>
+          <div><button className={primary} disabled={busy}>Save asset details</button></div>
+        </form>}
+        <section aria-label="Asset history" className="border-t border-line pt-3">
+          <h3 className="font-bold">Asset history</h3>
+          <ul className="mt-2 grid gap-2 text-sm">{details.history.map((event) => <li className="flex flex-wrap items-center gap-2" key={event.id}>
+            <Badge tone="neutral">{event.action === "asset.registered" ? "Registered on receipt" : "Details updated"}</Badge>
+            <span>{event.actor} · {new Date(event.createdAt).toLocaleString()}</span>
+          </li>)}</ul>
+        </section>
+      </div>
+    </Dialog>}
+  </section>;
+}

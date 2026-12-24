@@ -10,7 +10,7 @@ const publicFields = {
   id: attachment.id, filename: attachment.filename, mimeType: attachment.mimeType, bytes: attachment.bytes, createdAt: attachment.createdAt,
 };
 export const mediaTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-export type MediaTarget = { type: "item" | "movement"; id: string };
+export type MediaTarget = { type: "item" | "movement" | "asset"; id: string };
 
 export function mediaClient(env: NodeJS.ProcessEnv) {
   const { XYRIC_S3_BUCKET: bucket, XYRIC_S3_REGION: region, XYRIC_S3_ENDPOINT: endpoint,
@@ -29,9 +29,12 @@ export function mediaClient(env: NodeJS.ProcessEnv) {
 }
 
 export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnType<typeof mediaClient>>) {
-  function parent(target: MediaTarget) {
-    return target.type === "item" ? eq(attachment.itemId, target.id) : eq(attachment.movementId, target.id);
-  }
+  const parents = {
+    item: { table: schema.inventoryItems, column: attachment.itemId, key: "itemId" },
+    movement: { table: schema.stockMovements, column: attachment.movementId, key: "movementId" },
+    asset: { table: schema.individualAssets, column: attachment.assetId, key: "assetId" },
+  } as const;
+  const parent = (target: MediaTarget) => eq(parents[target.type].column, target.id);
 
   return {
     async list(organizationId: string, target: MediaTarget) {
@@ -41,7 +44,7 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
       const { id, actor, filename, mimeType, body } = input;
       const { organizationId, id: actorId } = actor;
       const detected = await fileTypeFromBuffer(body).catch(() => undefined);
-      if (!detected || detected.mime !== mimeType || !mediaTypes.includes(mimeType) || (target.type === "item" && mimeType === "application/pdf")) {
+      if (!detected || detected.mime !== mimeType || !mediaTypes.includes(mimeType) || (target.type !== "movement" && mimeType === "application/pdf")) {
         throw new Conflict("Choose a valid JPG, PNG, or WebP photo. Stock records also accept PDF documents.");
       }
       const checksum = createHash("sha256").update(body).digest("hex");
@@ -50,18 +53,18 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
       try {
         return await db.transaction(async (tx) => {
           await assertPermission(tx, actor, "attachment.write");
-          const table = target.type === "item" ? schema.inventoryItems : schema.stockMovements;
+          const { table, key } = parents[target.type];
           const [linked] = await tx.select({ id: table.id }).from(table).where(and(eq(table.organizationId, organizationId), eq(table.id, target.id))).for("update");
           if (!linked) throw new Conflict("The linked record is unavailable.");
           const [existing] = await tx.select({
-            ...publicFields, itemId: attachment.itemId, movementId: attachment.movementId, checksum: attachment.checksum, actorId: attachment.actorId,
+            ...publicFields, itemId: attachment.itemId, movementId: attachment.movementId, assetId: attachment.assetId, checksum: attachment.checksum, actorId: attachment.actorId,
           }).from(attachment).where(and(eq(attachment.organizationId, organizationId), eq(attachment.id, id)));
           if (existing) {
-            const linkedId = target.type === "item" ? existing.itemId : existing.movementId;
+            const linkedId = existing[key];
             if (linkedId !== target.id || existing.checksum !== checksum || existing.filename !== filename || existing.actorId !== actorId) {
               throw new Conflict("This attachment request has already been used.");
             }
-            const { itemId: _item, movementId: _movement, checksum: _checksum, actorId: _actor, ...record } = existing;
+            const { itemId: _item, movementId: _movement, assetId: _asset, checksum: _checksum, actorId: _actor, ...record } = existing;
             return { record, replayed: true };
           }
           const records = await tx.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.organizationId, organizationId), parent(target))).limit(5);
@@ -72,7 +75,7 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
           }), { abortSignal: AbortSignal.timeout(6000) });
           const [record] = await tx.insert(attachment).values({
             id, organizationId, objectKey, filename, mimeType, actorId, checksum, bytes: body.length,
-            ...(target.type === "item" ? { itemId: target.id } : { movementId: target.id }),
+            [key]: target.id,
           }).onConflictDoNothing({ target: [attachment.organizationId, attachment.id] }).returning(publicFields);
           if (!record) throw new Conflict("This attachment request is already in use.");
           await tx.insert(schema.auditEvents).values({ organizationId, actorId, subjectId: id, action: "attachment.added" });

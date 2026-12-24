@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, Empty, Field, fieldClass, primary } from "../prototype/ui";
 
-export type AttachmentRecord = { type: "item" | "movement"; id: string; title: string };
+export type AttachmentRecord = { type: "item" | "movement" | "asset"; id: string; title: string };
 export type PendingAttachment = { id: string; file: File };
 type Attachment = { id: string; filename: string; mimeType: string; bytes: number };
 
@@ -101,7 +101,7 @@ export function SharedAttachments({ target, canUpload, initial, onClose }: {
       {canUpload && files.length < 5 && (
         <form className="mt-4 grid gap-3" onSubmit={submit}>
           {initial && pending === initial && <p className="text-sm text-muted">The record was saved. Retry the attachment upload here.</p>}
-          <Field label={target.type === "item" ? "Add photo" : "Add photo or PDF"}>
+          <Field label={target.type === "movement" ? "Add photo or PDF" : "Add photo"}>
             <input ref={field} className={fieldClass} type="file"
               accept={"image/jpeg,image/png,image/webp" + (target.type === "movement" ? ",application/pdf" : "")}
               disabled={busy} onChange={(event) => choose(event.target.files?.[0])} />

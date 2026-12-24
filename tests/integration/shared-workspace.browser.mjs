@@ -86,6 +86,44 @@ test("the shared workspace supports organization and employee setup and enforces
   await profile.getByRole("button", { name: "Close dialog" }).click();
   await page.setViewportSize({ width: 1440, height: 920 });
 
+  const itemForm = page.getByRole("form", { name: "Add catalogue item" });
+  await itemForm.getByLabel("Item name").fill("Browser serialized equipment");
+  await itemForm.getByLabel("Main category").selectOption({ label: "IT Equipment" });
+  await itemForm.getByLabel("Tracking type").selectOption("serialized");
+  await itemForm.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByText("Inventory item created.").waitFor();
+  const catalogue = page.getByRole("table", { name: "Shared catalogue" });
+  await catalogue.getByRole("button", { name: "Browser serialized equipment", exact: true }).click();
+  const item = page.getByRole("dialog", { name: "Browser serialized equipment" });
+  await item.getByRole("button", { name: "Edit item", exact: true }).click();
+  await item.getByLabel("Brand").fill("Browser Brand");
+  await item.getByRole("button", { name: "Save item details" }).click();
+  await item.getByText("Browser Brand", { exact: true }).waitFor();
+  await item.getByRole("button", { name: "Close dialog" }).click();
+
+  const posting = page.getByRole("form", { name: "Post stock movement" });
+  await posting.getByLabel("Inventory item").selectOption({ label: "Browser serialized equipment · ITM-001" });
+  await posting.getByLabel("Quantity", { exact: true }).fill("2");
+  await posting.getByLabel("Reference", { exact: true }).fill("Browser serial receipt");
+  await posting.getByLabel("Serial numbers", { exact: true }).fill("BROWSER-SERIAL-A\nBROWSER-SERIAL-B");
+  await posting.getByLabel("Warranty expiry", { exact: true }).fill("2028-02-01");
+  await posting.getByRole("button", { name: "Post movement" }).click();
+  await page.getByText("Stock movement posted.").waitFor();
+  await page.getByRole("button", { name: "Asset register", exact: true }).click();
+  const assetRegister = page.getByRole("region", { name: "Individual assets" });
+  await assetRegister.getByText("BROWSER-SERIAL-A", { exact: true }).waitFor();
+  await assetRegister.getByText("BROWSER-SERIAL-B", { exact: true }).waitFor();
+  await assetRegister.getByRole("button", { name: "AST-001", exact: true }).click();
+  const asset = page.getByRole("dialog", { name: "AST-001" });
+  await asset.getByLabel("Asset notes").fill("Recorded browser asset details");
+  await asset.getByRole("button", { name: "Save asset details" }).click();
+  await asset.getByText("Details updated", { exact: true }).waitFor();
+  await asset.getByText("Registered on receipt", { exact: true }).waitFor();
+  await asset.getByRole("button", { name: "Close dialog" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.setViewportSize({ width: 1440, height: 920 });
+
   await page.getByText("Role permissions", { exact: true }).click();
   const permissions = page.getByRole("form", { name: "Role permissions" });
   await permissions.getByLabel("Configure role").selectOption("viewer");

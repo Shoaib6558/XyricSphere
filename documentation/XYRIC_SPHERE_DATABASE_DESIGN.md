@@ -2,13 +2,16 @@
 
 ## Current schema
 
-The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Fourteen tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history.
+The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Fifteen tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history. Migration 0006 added individual assets linked to scoped receipt and item records.
 
 ```mermaid
 erDiagram
   INVENTORY_CATEGORIES o|--o{ INVENTORY_CATEGORIES : parent
   INVENTORY_CATEGORIES ||--o{ INVENTORY_ITEMS : classifies
   INVENTORY_ITEMS ||--o{ STOCK_MOVEMENTS : records
+  INVENTORY_ITEMS ||--o{ INDIVIDUAL_ASSETS : identifies
+  STOCK_MOVEMENTS ||--o{ INDIVIDUAL_ASSETS : registers
+  INDIVIDUAL_ASSETS o|--o{ MEDIA_ATTACHMENTS : owns
   ACCOUNTS ||--o{ STOCK_MOVEMENTS : posts
   ACCOUNTS ||--o{ AUDIT_EVENTS : acts
   ACCOUNTS ||--o{ MEDIA_ATTACHMENTS : uploads
@@ -16,7 +19,7 @@ erDiagram
   STOCK_MOVEMENTS o|--o{ MEDIA_ATTACHMENTS : owns
 ```
 
-Each attachment references exactly one parent item or movement. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
+Each attachment references exactly one item, stock movement, or serialized asset. Asset codes and serial numbers are unique within an organization. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
 
 Employee edits use a revision check and write employment history and the audit event in the same transaction. Scoped foreign keys preserve employee relationships. Archived master records and profiles retain their codes and relationships. Profile revisions capture the historical labels for the department, designation and location, plus employment status and joining date.
 

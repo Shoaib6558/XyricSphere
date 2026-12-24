@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue creation, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue editing, serialized assets, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -66,7 +66,7 @@ Provision a private S3-compatible bucket for XyricSphere before enabling shared 
 | `XYRIC_S3_ACCESS_KEY` | Access key supplied through the API secret manager |
 | `XYRIC_S3_SECRET_KEY` | Secret key supplied through the API secret manager |
 
-Give the service identity permission to put, read, and clean up objects under the `xyric-sphere/` prefix. Keep the bucket private. The API checks the signed-in role and serves attachments through the same origin. Item records accept JPG, PNG, and WebP. Stock movement records also accept PDF. Each file is limited to 5 MB, with up to five per record. Users can attach a file during creation or open **Attachments** on a saved record.
+Give the service identity permission to put, read, and clean up objects under the `xyric-sphere/` prefix. Keep the bucket private. The API checks the signed-in role and serves attachments through the same origin. Item records accept JPG, PNG, and WebP. Asset records accept the same image formats. Stock movement records also accept PDF. Each file is limited to 5 MB, with up to five per record. Users can attach a file during creation or open **Attachments** on a saved record.
 
 Upload metadata and audit events commit together. If PostgreSQL fails after an upload, the service checks for a committed reference before cleaning up the object. Configure an operator reconciliation procedure for objects left behind after a process or network failure. See [AWS S3 JavaScript SDK examples](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html) and the [OWASP upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
 
@@ -78,6 +78,16 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 - The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
 - Shared asset assignments, returns, clearance, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.
+
+## Inventory and individual assets
+
+- Add a catalogue item and select **Fixed asset by quantity**, **Serialized fixed asset**, or **Consumable**. Add SKU, brand, model, unit, description, minimum stock, default location, and reference cost as needed. Open an item by name to edit it. Use **Catalogue view** to find archived items and restore them. An item with stock on hand stays in the current catalogue.
+- Use **Manage main categories and subcategories** to add or rename categories. Renaming keeps existing item links and parent relationships.
+- For a serialized receipt, enter one unique serial number per line and match the receipt quantity. Up to 100 serials can be posted per receipt. The system saves the stock movement, individual `AST-` codes and audit records together. Existing fixed stock remains quantity-tracked. Tracking can change before the first stock posting.
+- Open **Asset register** to search by asset code, serial number or item and filter by location. Open an asset to see its receipt, warranty, notes and history. Configure private object storage to attach a photo or PDF when posting a receipt and to add photos to the saved asset. Catalogue and asset photos accept JPG, PNG, and WebP.
+- An asset keeps the receipt location, or inherits the catalogue item's default location when the receipt omits a location. Item availability and valuation still come from the stock ledger. The asset register identifies the units without adding to stock a second time.
+
+Apply migration 0006 before starting the updated API against an existing shared database.
 
 ## Employee directory
 

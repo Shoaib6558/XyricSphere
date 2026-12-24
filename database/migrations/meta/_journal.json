@@ -43,6 +43,13 @@
       "when": 1798048991633,
       "tag": "0005_employee_directory",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798091290588,
+      "tag": "0006_serialized_asset_master",
+      "breakpoints": true
     }
   ]
 }

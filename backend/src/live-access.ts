@@ -62,11 +62,12 @@ export async function recordOrganizationEvent(tx: Transaction, actor: Actor, sub
   await tx.insert(schema.auditEvents).values({ organizationId: actor.organizationId, actorId: actor.id, subjectId, action });
 }
 
-type CodedMaster = typeof schema.branches | typeof schema.locations | typeof schema.departments | typeof schema.designations | typeof schema.employees;
+type CodedMaster = typeof schema.branches | typeof schema.locations | typeof schema.departments | typeof schema.designations | typeof schema.employees
+  | typeof schema.inventoryItems | typeof schema.individualAssets;
 
 export async function nextOrganizationCode(tx: Transaction, organizationId: string, table: CodedMaster, prefix: string) {
   const [value] = await tx.select({
-    next: sql<string>`(coalesce(max(substring(${table.code} from ${prefix.length + 1})::numeric), 0) + 1)::text`,
+    next: sql<string>`(coalesce(max(substring(${table.code} from ${prefix.length + 1}::integer)::numeric), 0) + 1)::text`,
   }).from(table).where(eq(table.organizationId, organizationId));
   return prefix + value.next.padStart(3, "0");
 }

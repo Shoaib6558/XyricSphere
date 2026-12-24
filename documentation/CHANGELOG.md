@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added editable shared catalogue records, category renaming, archive and restore, serialized receipt posting, an individual asset register, warranty details, history, and asset photos.
+
 - Added a shared employee directory with scoped departments and designations, office locations, search and filters, profile history, and archive and restore.
 
 - Added organization profiles, branches, locations, eight configurable role templates, and organization-scoped catalogue, stock, valuation, media and audit access.

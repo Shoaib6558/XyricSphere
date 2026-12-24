@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { Permission, Role } from "./access.js";
 
@@ -67,6 +67,16 @@ export const inventoryItems = pgTable("inventory_items", {
   name: text().notNull(),
   categoryId: uuid().notNull(),
   kind: inventoryKind().notNull(),
+  serialized: boolean().notNull().default(false),
+  description: text(),
+  brand: text(),
+  model: text(),
+  sku: text(),
+  unit: text(),
+  minimumStock: integer().notNull().default(0),
+  locationId: uuid(),
+  archivedAt: timestamp({ withTimezone: true }),
+  revision: integer().notNull().default(1),
   unitCostMinor: bigint({ mode: "number" }),
   currency: text(),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
@@ -74,6 +84,10 @@ export const inventoryItems = pgTable("inventory_items", {
   unique().on(table.organizationId, table.id),
   unique().on(table.organizationId, table.code),
   scopeReference("items_category_scope_fk", table.organizationId, table.categoryId, inventoryCategories),
+  scopeReference("items_location_scope_fk", table.organizationId, table.locationId, locations),
+  index("inventory_items_directory_idx").on(table.organizationId, table.archivedAt, table.code),
+  check("inventory_serialized_fixed_asset", sql`${table.serialized} = false or ${table.kind} = 'fixed_asset'`),
+  check("inventory_minimum_stock_nonnegative", sql`${table.minimumStock} >= 0`),
   check("inventory_item_paired_unit_cost", sql.raw('("unitCostMinor" IS NULL AND currency IS NULL) OR ("unitCostMinor" IS NOT NULL AND "unitCostMinor" BETWEEN 0 AND 9999999999 AND currency IS NOT NULL AND currency ~ \'^[A-Z]{3}$\')')),
 ]);
 
@@ -103,6 +117,9 @@ export const stockMovements = pgTable("stock_movements", {
   quantity: integer().notNull(),
   postingDate: date().notNull(),
   reference: text().notNull(),
+  locationId: uuid(),
+  supplierReference: text(),
+  warrantyUntil: date(),
   unitCostMinor: bigint({ mode: "number" }),
   currency: text(),
   actorId: uuid().notNull(),
@@ -110,11 +127,37 @@ export const stockMovements = pgTable("stock_movements", {
 }, (table) => [
   unique().on(table.organizationId, table.id),
   unique().on(table.organizationId, table.idempotencyKey),
+  unique().on(table.organizationId, table.id, table.itemId),
+  scopeReference("stock_location_scope_fk", table.organizationId, table.locationId, locations),
   scopeReference("stock_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
   scopeReference("stock_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("stock_movements_item_idx").on(table.organizationId, table.itemId),
   check("stock_movement_positive_quantity", sql.raw("quantity > 0")),
   check("stock_movement_paired_unit_cost", sql.raw('("unitCostMinor" IS NULL AND currency IS NULL) OR (kind = \'receipt\' AND "unitCostMinor" IS NOT NULL AND "unitCostMinor" BETWEEN 0 AND 9999999999 AND currency IS NOT NULL AND currency ~ \'^[A-Z]{3}$\')')),
+]);
+
+export const individualAssets = pgTable("individual_assets", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  serialNumber: text().notNull(),
+  itemId: uuid().notNull(),
+  receiptId: uuid().notNull(),
+  locationId: uuid(),
+  warrantyUntil: date(),
+  notes: text(),
+  revision: integer().notNull().default(1),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  uniqueIndex("individual_assets_serial_per_org").on(table.organizationId, sql`lower(${table.serialNumber})`),
+  scopeReference("assets_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
+  scopeReference("assets_location_scope_fk", table.organizationId, table.locationId, locations),
+  foreignKey({ name: "assets_receipt_item_scope_fk", columns: [table.organizationId, table.receiptId, table.itemId],
+    foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
+  index("individual_assets_item_idx").on(table.organizationId, table.itemId, table.code),
+  index("individual_assets_receipt_idx").on(table.organizationId, table.receiptId),
 ]);
 
 export const auditEvents = pgTable("audit_events", {
@@ -136,6 +179,7 @@ export const mediaAttachments = pgTable("media_attachments", {
   id: uuid().notNull(),
   itemId: uuid(),
   movementId: uuid(),
+  assetId: uuid(),
   actorId: uuid().notNull(),
   objectKey: text().notNull().unique(),
   filename: text().notNull(),
@@ -147,10 +191,12 @@ export const mediaAttachments = pgTable("media_attachments", {
   primaryKey({ columns: [table.organizationId, table.id] }),
   scopeReference("media_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
   scopeReference("media_movement_scope_fk", table.organizationId, table.movementId, stockMovements),
+  scopeReference("media_asset_scope_fk", table.organizationId, table.assetId, individualAssets),
   scopeReference("media_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("media_attachments_item_idx").on(table.organizationId, table.itemId),
   index("media_attachments_movement_idx").on(table.organizationId, table.movementId),
-  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId") = 1')),
+  index("media_attachments_asset_idx").on(table.organizationId, table.assetId),
+  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId") = 1')),
   check("media_attachment_size", sql.raw("bytes BETWEEN 1 AND 5242880")),
 ]);
 

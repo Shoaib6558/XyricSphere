@@ -56,6 +56,20 @@ These routes are enabled when database, Redis, session secret, and web origin ar
 
 The session response includes `organizationId`, `organizationName`, `roleName`, and the current `permissions`. Request bodies never select the organization. Admin role and permission changes are audited. Protected object requests use the caller's organization scope even when the caller supplies a valid UUID.
 
+### Catalogue and serialized assets
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `PATCH /api/v1/live/categories/:id` | Catalogue write | Rename a category with `{ name }`. |
+| `GET /api/v1/live/items/:id` | Inventory read | Read item details, available quantity and current revision. |
+| `PATCH /api/v1/live/items/:id` | Catalogue write | Replace editable fields and supply the current revision and tracking mode. |
+| `PATCH /api/v1/live/items/:id/archive` | Catalogue write | Archive or restore with `{ archived, revision }`. Archival requires zero stock. |
+| `GET /api/v1/live/assets` | Inventory read | Read up to 40 units per page. Filter by `search`, `itemId`, or `locationId`. |
+| `GET /api/v1/live/assets/:id` | Inventory read | Read the individual unit, linked receipt and asset history. |
+| `PATCH /api/v1/live/assets/:id` | Catalogue write | Replace `warrantyUntil` and `notes` using the current `revision`. |
+
+Item profiles can include `serialized`, `sku`, `unit`, `brand`, `model`, `description`, `minimumStock`, and `locationId`. Use `archived=true` to list archived catalogue records. Serial tracking is available for fixed assets and can be changed before stock has been posted. Serial receipts require an array of unique `serialNumbers` matching the posted quantity. Optional receipt fields include `locationId`, `supplierReference` and ISO `warrantyUntil`. Exact retries preserve the original units even if the serials arrive in a different order.
+
 Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include `unitCostMinor` and `currency` together. The latest priced receipt sets the reference cost, with the catalogue unit cost as fallback. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
 
 ### Employee directory
@@ -76,4 +90,4 @@ The profile accepts `name`, `departmentId`, `designationId`, ISO `joiningDate`, 
 
 ### Private record attachments
 
-With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item` or `movement`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, or `asset`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.

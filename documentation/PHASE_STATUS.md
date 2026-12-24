@@ -7,8 +7,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P0 Requirements and architecture | APPROVED | Owner approved the standalone architecture, target layout and delivery phases. |
 | P1 UI and design system | APPROVED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
 | P2 Authentication and organization | APPROVED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
-| P3 Employee management | IMPLEMENTED | Protected employee, department and designation records with scoped search, history, archive and restore. |
-| P4 Inventory and asset master | PARTIALLY IMPLEMENTED | Shared category hierarchy and catalogue with optional private photos. Persistent serialized assets and full editing remain. |
+| P3 Employee management | APPROVED | Protected employee, department and designation records with scoped search, history, archive and restore. |
+| P4 Inventory and asset master | IMPLEMENTED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
 | P5 Assignments and returns | PARTIALLY IMPLEMENTED | Browser posting and disposition workflows. Protected server posting and durable handover evidence remain. |
 | P6 Procurement and stock | PARTIALLY IMPLEMENTED | Shared receipts and basic consumable issues are transactional. Persistent suppliers and purchase workflows remain. |
 | P7 Maintenance and lifecycle | PARTIALLY IMPLEMENTED | Browser maintenance states. Persistent lifecycle and depreciation remain. |
@@ -68,5 +68,12 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - The PostgreSQL and Redis integration suite applied migration 0005 after a provisioned Phase 2 schema and reapplied migrations successfully. It checked retained permissions and inventory history, stable employee codes, organization isolation, stale edits and append-only employment history.
 - A fresh database migration passed. The shared workspace browser check verified departments, designations, employee profiles, status edits, and archive and restore. Three prototype browser checks passed. Both local preview pages returned HTTP 200.
 - The directory is separate from the browser demo. Automatic asset clearance depends on the protected assignment and return workflows scheduled for P5.
+
+## Phase 4 verification
+
+- Type checking, API and web builds, and the 26 existing tests passed. Drizzle reported no pending schema changes.
+- Migration 0006 was tested both after a populated Phase 3 schema and on a fresh database. The API checks covered legacy balances, unique serials, receipt retries, archive rules, concurrent posting, scoped media authorization and asset history. Object storage used the integration fixture.
+- Shared-workspace browser coverage exercised catalogue editing, serialized receipt posting, the asset register and details. Employee and demo browser checks passed. Both local preview pages returned HTTP 200.
+- Existing pooled fixed stock retains quantity tracking. Assignments and returns are scheduled for P5. Shared photo uploads require private object storage.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).
