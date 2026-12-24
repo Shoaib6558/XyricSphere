@@ -186,6 +186,7 @@ export const mediaAttachments = pgTable("media_attachments", {
   assetId: uuid(),
   handoverId: uuid(),
   returnId: uuid(),
+  goodsReceiptId: uuid(),
   actorId: uuid().notNull(),
   objectKey: text().notNull().unique(),
   filename: text().notNull(),
@@ -200,13 +201,15 @@ export const mediaAttachments = pgTable("media_attachments", {
   scopeReference("media_asset_scope_fk", table.organizationId, table.assetId, individualAssets),
   scopeReference("media_handover_scope_fk", table.organizationId, table.handoverId, assetHandovers),
   scopeReference("media_return_scope_fk", table.organizationId, table.returnId, assetReturns),
+  scopeReference("media_goods_receipt_scope_fk", table.organizationId, table.goodsReceiptId, goodsReceipts),
   scopeReference("media_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("media_attachments_item_idx").on(table.organizationId, table.itemId),
   index("media_attachments_movement_idx").on(table.organizationId, table.movementId),
   index("media_attachments_asset_idx").on(table.organizationId, table.assetId),
   index("media_attachments_handover_idx").on(table.organizationId, table.handoverId),
   index("media_attachments_return_idx").on(table.organizationId, table.returnId),
-  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId", "handoverId", "returnId") = 1')),
+  index("media_attachments_goods_receipt_idx").on(table.organizationId, table.goodsReceiptId),
+  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId", "handoverId", "returnId", "goodsReceiptId") = 1')),
   check("media_attachment_size", sql.raw("bytes BETWEEN 1 AND 5242880")),
 ]);
 
@@ -372,4 +375,167 @@ export const assetReturns = pgTable("asset_returns", {
   scopeReference("returns_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("returns_line_idx").on(table.organizationId, table.lineId, table.postingDate),
   check("return_positive_quantity", sql`${table.quantity} > 0`),
+]);
+
+
+export const purchaseRequestStatus = pgEnum("purchase_request_status", ["submitted", "approved", "rejected"]);
+export const purchaseOrderStatus = pgEnum("purchase_order_status", ["open", "complete", "closed"]);
+
+export const suppliers = pgTable("suppliers", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  name: text().notNull(),
+  email: text(),
+  phone: text(),
+  notes: text(),
+  archivedAt: timestamp({ withTimezone: true }),
+  revision: integer().notNull().default(1),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  uniqueIndex("suppliers_org_name").on(table.organizationId, sql`lower(${table.name})`),
+]);
+
+export const purchaseRequests = pgTable("purchase_requests", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  actorId: uuid().notNull(),
+  requestDate: date().notNull(),
+  notes: text(),
+  status: purchaseRequestStatus().notNull().default("submitted"),
+  decidedBy: uuid(),
+  decidedAt: timestamp({ withTimezone: true }),
+  decisionNote: text(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.idempotencyKey),
+  scopeReference("purchase_requests_actor_scope_fk", table.organizationId, table.actorId, accounts),
+  scopeReference("purchase_requests_approver_scope_fk", table.organizationId, table.decidedBy, accounts),
+  index("purchase_requests_directory_idx").on(table.organizationId, table.status, table.requestDate, table.id),
+  check("purchase_request_decision_required", sql`(${table.status} = 'submitted' and ${table.decidedAt} is null and ${table.decidedBy} is null)
+    or (${table.status} <> 'submitted' and ${table.decidedAt} is not null and ${table.decidedBy} is not null)`),
+]);
+
+export const purchaseRequestLines = pgTable("purchase_request_lines", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  requestId: uuid().notNull(),
+  itemId: uuid().notNull(),
+  itemCode: text().notNull(),
+  itemName: text().notNull(),
+  quantity: integer().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.requestId, table.itemId),
+  unique().on(table.organizationId, table.id, table.requestId, table.itemId),
+  scopeReference("purchase_request_lines_request_scope_fk", table.organizationId, table.requestId, purchaseRequests),
+  scopeReference("purchase_request_lines_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
+  check("purchase_request_qty_positive", sql`${table.quantity} > 0`),
+]);
+
+export const purchaseOrders = pgTable("purchase_orders", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  requestId: uuid().notNull(),
+  supplierId: uuid().notNull(),
+  supplierName: text().notNull(),
+  actorId: uuid().notNull(),
+  orderDate: date().notNull(),
+  expectedDate: date(),
+  currency: text().notNull(),
+  notes: text(),
+  status: purchaseOrderStatus().notNull().default("open"),
+  closedAt: timestamp({ withTimezone: true }),
+  closeReason: text(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.id, table.requestId),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.requestId),
+  unique().on(table.organizationId, table.idempotencyKey),
+  scopeReference("purchase_orders_request_scope_fk", table.organizationId, table.requestId, purchaseRequests),
+  scopeReference("purchase_orders_supplier_scope_fk", table.organizationId, table.supplierId, suppliers),
+  scopeReference("purchase_orders_actor_scope_fk", table.organizationId, table.actorId, accounts),
+  index("purchase_order_supplier_idx").on(table.organizationId, table.supplierId, table.status),
+  index("purchase_orders_directory_idx").on(table.organizationId, table.status, table.orderDate, table.id),
+  check("purchase_order_currency_format", sql`${table.currency} similar to '[A-Z]{3}'`),
+  check("purchase_order_expected_date", sql`${table.expectedDate} >= ${table.orderDate}`),
+  check("purchase_order_close_status", sql`(${table.status} = 'open') = (${table.closedAt} is null)`),
+]);
+
+export const purchaseOrderLines = pgTable("purchase_order_lines", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  orderId: uuid().notNull(),
+  requestId: uuid().notNull(),
+  requestLineId: uuid().notNull(),
+  itemId: uuid().notNull(),
+  itemCode: text().notNull(),
+  itemName: text().notNull(),
+  serialized: boolean().notNull(),
+  quantity: integer().notNull(),
+  unitCostMinor: bigint({ mode: "number" }).notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.orderId, table.itemId),
+  unique().on(table.organizationId, table.id, table.orderId, table.itemId),
+  foreignKey({ name: "purchase_order_lines_order_scope_fk", columns: [table.organizationId, table.orderId, table.requestId],
+    foreignColumns: [purchaseOrders.organizationId, purchaseOrders.id, purchaseOrders.requestId] }),
+  foreignKey({ name: "purchase_order_lines_request_scope_fk", columns: [table.organizationId, table.requestLineId, table.requestId, table.itemId],
+    foreignColumns: [purchaseRequestLines.organizationId, purchaseRequestLines.id, purchaseRequestLines.requestId, purchaseRequestLines.itemId] }),
+  index("purchase_order_lines_item_idx").on(table.organizationId, table.itemId),
+  check("purchase_order_line_qty_positive", sql`${table.quantity} > 0`),
+  check("purchase_order_line_cost_range", sql`${table.unitCostMinor} between 0 and 9999999999`),
+]);
+
+export const goodsReceipts = pgTable("goods_receipts", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  orderId: uuid().notNull(),
+  actorId: uuid().notNull(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  postingDate: date().notNull(),
+  documentReference: text().notNull(),
+  notes: text(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.id, table.orderId),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.idempotencyKey),
+  scopeReference("goods_receipts_order_scope_fk", table.organizationId, table.orderId, purchaseOrders),
+  scopeReference("goods_receipts_actor_scope_fk", table.organizationId, table.actorId, accounts),
+  index("goods_receipts_order_idx").on(table.organizationId, table.orderId),
+]);
+
+export const goodsReceiptLines = pgTable("goods_receipt_lines", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  receiptId: uuid().notNull(),
+  orderId: uuid().notNull(),
+  orderLineId: uuid().notNull(),
+  itemId: uuid().notNull(),
+  movementId: uuid().notNull(),
+  quantity: integer().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.receiptId, table.orderLineId),
+  unique().on(table.organizationId, table.movementId),
+  foreignKey({ name: "goods_receipt_lines_receipt_scope_fk", columns: [table.organizationId, table.receiptId, table.orderId],
+    foreignColumns: [goodsReceipts.organizationId, goodsReceipts.id, goodsReceipts.orderId] }),
+  foreignKey({ name: "goods_receipt_lines_order_scope_fk", columns: [table.organizationId, table.orderLineId, table.orderId, table.itemId],
+    foreignColumns: [purchaseOrderLines.organizationId, purchaseOrderLines.id, purchaseOrderLines.orderId, purchaseOrderLines.itemId] }),
+  foreignKey({ name: "goods_receipt_lines_stock_scope_fk", columns: [table.organizationId, table.movementId, table.itemId],
+    foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
+  index("goods_receipt_lines_order_line_idx").on(table.organizationId, table.orderLineId),
+  check("goods_receipt_line_qty_positive", sql`${table.quantity} > 0`),
 ]);

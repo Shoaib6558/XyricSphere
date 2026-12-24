@@ -12,6 +12,7 @@ import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
 import { AssetDirectory } from "./assets";
 import { Handovers } from "./handovers";
+import { Procurement } from "./procurement";
 import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
 import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
@@ -23,7 +24,7 @@ const movementLabels: Record<string, string> = {
   return_damaged: "Damaged return", return_repair: "Returned for repair", return_missing: "Missing equipment", return_lost: "Lost equipment",
 };
 
-const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "", archived: "" };
+const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "", archived: "", lowStock: "" };
 
 type Account = { id: string; email: string; displayName: string; role: string };
 type Session = Account & { organizationId: string; organizationName: string; roleName: string; permissions: string[] };
@@ -41,6 +42,7 @@ function formValues(event: FormEvent<HTMLFormElement>) {
 
 export function SharedWorkspace() {
   const [employeeDirectoryOpen, setEmployeeDirectoryOpen] = useState(false);
+  const [procurementOpen, setProcurementOpen] = useState(false);
   const [handoversOpen, setHandoversOpen] = useState(false);
   const [clearanceEmployee, setClearanceEmployee] = useState<string>();
   const [account, setAccount] = useState<Session>();
@@ -67,6 +69,7 @@ export function SharedWorkspace() {
     setData(undefined);
     setEmployeeDirectoryOpen(false);
     setHandoversOpen(false);
+    setProcurementOpen(false);
     setClearanceEmployee(undefined);
     setAssetsOpen(false);
     setItemDetail(undefined);
@@ -88,6 +91,7 @@ export function SharedWorkspace() {
     if (filters.sub) query.set("sub", filters.sub);
     if (filters.search) query.set("search", filters.search);
     if (filters.kind) query.set("kind", filters.kind);
+    if (filters.lowStock) query.set("lowStock", filters.lowStock);
     if (filters.archived) query.set("archived", filters.archived);
     const canRead = user.permissions.includes("inventory.read");
     const [items, categories, movements, accounts, audit, capabilities, valuation, organization, directory] = await Promise.all([
@@ -294,6 +298,13 @@ export function SharedWorkspace() {
     && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movementLabels[movement.action])) ?? [];
   const canRead = account?.permissions.includes("inventory.read");
   const canEditCatalogue = account?.permissions.includes("catalogue.write");
+  function refreshPostedInventory() {
+    if (!account) return;
+    setAssetsRefresh((value) => value + 1);
+    void run(async () => setData(await readData(account, data?.items.page)));
+  }
+
+  const canReadProcurement = account?.permissions.includes("procurement.read");
   const canPostStock = account?.permissions.includes("stock.post");
   const canUpload = account?.permissions.includes("attachment.write");
   const canReadHandovers = account?.permissions.includes("assignment.read");
@@ -343,10 +354,16 @@ export function SharedWorkspace() {
               {handoversOpen && <Handovers key={clearanceEmployee ?? "handovers"} initialEmployee={clearanceEmployee}
                 editable={Boolean(canPostHandovers)} consumables={Boolean(canPostStock)} photos={data.attachments}
                 onExpired={expireSession} onAttachment={(record) => setAttachmentView({ record })} attachOnSave={attachOnSave}
-                onStockChanged={() => {
-                  setAssetsRefresh((value) => value + 1);
-                  void run(async () => setData(await readData(account, data.items.page)));
-                }} />}
+                onStockChanged={refreshPostedInventory} />}
+            </>}
+            {canReadProcurement && <>
+              <div><button className={secondary} aria-expanded={procurementOpen} aria-controls="shared-procurement"
+                onClick={() => setProcurementOpen((open) => !open)}>Procurement</button></div>
+              {procurementOpen && <Procurement manageable={account.permissions.includes("procurement.manage")}
+                approvable={account.permissions.includes("procurement.approve")} receivable={Boolean(canPostStock)}
+                photos={data.attachments} locations={data.organization.locations} onExpired={expireSession}
+                onAttachment={(record) => setAttachmentView({ record })} attachOnSave={attachOnSave}
+                onStockChanged={refreshPostedInventory} />}
             </>}
             {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
             {canRead && <>
@@ -439,6 +456,10 @@ export function SharedWorkspace() {
                   filters={<>
                     <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
                       onMain={(id) => filterCatalogue({ ...catalogueFilter, main: id, sub: "" })} onSub={(id) => filterCatalogue({ ...catalogueFilter, sub: id })} />
+                    <Field label="Stock level"><select className={fieldClass} disabled={busy} value={catalogueFilter.lowStock}
+                      onChange={(event) => filterCatalogue({ ...catalogueFilter, lowStock: event.target.value })}>
+                      <option value="">All stock levels</option><option value="true">Low stock only</option>
+                    </select></Field>
                     <Field label="Catalogue view"><select className={fieldClass} value={catalogueFilter.archived}
                       onChange={(event) => filterCatalogue({ ...catalogueFilter, archived: event.target.value })}>
                       <option value="">Current items</option><option value="true">Archived items</option>
@@ -474,7 +495,7 @@ export function SharedWorkspace() {
                 </Field>} />
               <Table name="Recent stock movements" empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."} headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
                 rows={movements.map((movement) => [movement.item, movementLabels[movement.action] ?? movement.action, movement.quantity, movement.postingDate, movement.reference,
-                  ...(data.attachments ? [movement.workflowEvidence ? "See handover" : <button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
+                  ...(data.attachments ? [movement.workflowEvidence ? "See source record" : <button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
                     onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
             </section>
             </>}
@@ -536,7 +557,8 @@ export function SharedWorkspace() {
       )}
       {attachmentView && account && (
         <SharedAttachments key={attachmentView.record.id} target={attachmentView.record} initial={attachmentView.pending}
-          canUpload={Boolean(attachmentView.record.type === "handover" || attachmentView.record.type === "return" ? canPostHandovers : canUpload)} onClose={() => setAttachmentView(undefined)} />
+          canUpload={Boolean(attachmentView.record.type === "goods_receipt" ? canReadProcurement && canPostStock :
+            attachmentView.record.type === "handover" || attachmentView.record.type === "return" ? canPostHandovers : canUpload)} onClose={() => setAttachmentView(undefined)} />
       )}
     </>
   );

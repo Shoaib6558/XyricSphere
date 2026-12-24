@@ -14,7 +14,9 @@ export const roleGrants = z.object({
   new Set(grants).size === grants.length
   && (!inventoryWrites.some((permission) => grants.includes(permission)) || grants.includes("inventory.read"))
   && (!grants.includes("employee.manage") || grants.includes("employee.read"))
-  && (!grants.includes("assignment.manage") || (grants.includes("assignment.read") && grants.includes("inventory.read"))));
+  && (!grants.includes("assignment.manage") || (grants.includes("assignment.read") && grants.includes("inventory.read")))
+    && (!grants.includes("procurement.manage") || (grants.includes("procurement.read") && grants.includes("inventory.read")))
+    && (!grants.includes("procurement.approve") || grants.includes("procurement.read")));
 
 export function initializeRoles(tx: Transaction, organizationId: string) {
   return tx.insert(organizationRoles).values(Object.entries(defaultRoles).map(([key, role]) => ({

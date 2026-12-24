@@ -6,8 +6,9 @@ import { Badge, card, Dialog, Empty, primary, secondary } from "../prototype/ui"
 import { printDocument } from "../prototype/workbooks";
 import { request, RequestError } from "./request";
 import type { AttachmentRecord } from "./attachments";
-import { employeeLabel, HandoverForm, ReturnForm, returnLabels, useWorkflowData, WorkflowPicker,
-  type Clearance, type EmployeeChoice, type Handover, type HandoverLine, type HandoverSummary, type Page } from "./handover-forms";
+import { employeeLabel, HandoverForm, ReturnForm, returnLabels,
+  type Clearance, type EmployeeChoice, type Handover, type HandoverLine, type HandoverSummary } from "./handover-forms";
+import { useWorkflowData, WorkflowPicker, type Page } from "./workflow-fields";
 
 type Panel = "handovers" | "returns" | "clearance";
 

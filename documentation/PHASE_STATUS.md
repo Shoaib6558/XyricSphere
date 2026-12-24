@@ -9,8 +9,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P2 Authentication and organization | APPROVED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
 | P3 Employee management | APPROVED | Protected employee, department and designation records with scoped search, history, archive and restore. |
 | P4 Inventory and asset master | APPROVED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
-| P5 Assignments and returns | IMPLEMENTED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
-| P6 Procurement and stock | PARTIALLY IMPLEMENTED | Shared receipts and basic consumable issues are transactional. Persistent suppliers and purchase workflows remain. |
+| P5 Assignments and returns | APPROVED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
+| P6 Procurement and stock | IMPLEMENTED | Suppliers, purchase approvals and orders, partial goods receipts, early closure, low-stock filtering, and private evidence. |
 | P7 Maintenance and lifecycle | PARTIALLY IMPLEMENTED | Browser maintenance states. Persistent lifecycle and depreciation remain. |
 | P8 Reporting and analytics | PARTIALLY IMPLEMENTED | Full-screen browser reports and shared current valuation. Protected historical reports and export parity remain. |
 | P9 Testing and private deployment | PARTIALLY IMPLEMENTED | Existing tests, builds and health checks. Repeatable private deployment and recovery acceptance remain. |
@@ -82,5 +82,11 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - PostgreSQL and Redis integration passed for fresh and populated upgrades, atomic rollback, duplicate serialized custody, competing returns, exact retries, partial returns, held value, preserved role restrictions, historical stock, employee clearance, and scoped evidence. Tests used a private object storage fixture.
 - The shared browser workflow covered a serialized handover, a damaged return, the clearance checklist, and viewer access. All three demo browser checks passed. Both preview pages responded with HTTP 200.
 - Procurement remains scheduled for P6. Maintenance and loss resolution remain scheduled for P7.
+
+## Phase 6 verification
+
+- `npm.cmd test` passed 26 tests. Type checking and the production web and API builds passed. `npm.cmd run db:generate -- --name verify_phase6` found no schema drift.
+- `npm.cmd run test:integration` checked a populated upgrade and repeat migration, organization and role isolation, approval, exact retries, competing receipts, receipt valuation, automatic completion, early closure, and private evidence using a storage fixture.
+- A fresh `npm.cmd run db:migrate` passed. `npm.cmd run test:browser:shared` covered supplier setup through partial receipt and early closure. The three demo browser checks and `npm.cmd run test:smoke` also passed.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

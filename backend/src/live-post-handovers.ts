@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import { z } from "zod";
-import { assertPermission, Conflict, nextOrganizationCode, organizationWrite, recordOrganizationEvent, RecordUnavailable, type Actor, type Database } from "./live-access.js";
+import { assertPermission, Conflict, nextOrganizationCode, organizationWrite, postingFingerprint, recordOrganizationEvent, RecordUnavailable, type Actor, type Database } from "./live-access.js";
 import { availableFromDate } from "./live-stock.js";
 
 const { assetHandovers: handovers, assetHandoverLines: lines, assetReturns: returns, employees, departments,
@@ -32,10 +32,6 @@ export const returnInput = z.object({
   lineId: z.uuid(), postingDate: z.iso.date(), quantity, condition: z.enum(schema.returnCondition.enumValues), notes, idempotencyKey,
 }).strict();
 
-function fingerprint(input: object) {
-  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
-}
-
 const returnMovement = { good: "return_good", damaged: "return_damaged", under_repair: "return_repair", missing: "return_missing", lost: "return_lost" } as const;
 
 export function postHandovers(db: Database) {
@@ -43,7 +39,7 @@ export function postHandovers(db: Database) {
     handover(actor: Actor, input: z.infer<typeof handoverInput>) {
       return organizationWrite(db, actor, "assignment.manage", async (tx) => {
         const { organizationId, id: actorId } = actor;
-        const requestHash = fingerprint(input);
+        const requestHash = postingFingerprint(input);
         const [existing] = await tx.select().from(handovers)
           .where(and(eq(handovers.organizationId, organizationId), eq(handovers.idempotencyKey, input.idempotencyKey)));
         if (existing) {
@@ -127,7 +123,7 @@ export function postHandovers(db: Database) {
     returnEquipment(actor: Actor, input: z.infer<typeof returnInput>) {
       return organizationWrite(db, actor, "assignment.manage", async (tx) => {
         const { organizationId, id: actorId } = actor;
-        const requestHash = fingerprint(input);
+        const requestHash = postingFingerprint(input);
         const [existing] = await tx.select().from(returns)
           .where(and(eq(returns.organizationId, organizationId), eq(returns.idempotencyKey, input.idempotencyKey)));
         if (existing) {

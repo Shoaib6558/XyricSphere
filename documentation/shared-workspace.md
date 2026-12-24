@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue editing, serialized assets, employee handovers and returns, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue editing, serialized assets, employee handovers and returns, procurement, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -99,6 +99,19 @@ Apply migration 0006 before starting the updated API against an existing shared 
 When private object storage is configured, both posting forms accept a photo or PDF. Open **Handover attachments** or **Return attachments** to add evidence later. This evidence belongs to the handover or return. The stock movement stores the inventory effect.
 
 Apply migration 0007 before starting the updated API against an existing shared database. HR Managers, HR Officers, and Inventory Managers receive handover permissions by default. The migration preserves existing restrictions on employee or stock access. Administration can configure assignment read and manage grants. Managing handovers requires assignment read and inventory read. Issuing consumables in a handover also requires stock posting permission.
+
+## Procurement and goods receipts
+
+1. Open **Procurement → Suppliers** and add a supplier. The system assigns a stable `SUP-` code. Close all open orders before archiving a supplier.
+2. Open **Purchase requests**, select catalogue items and quantities, and submit the request. An approver can approve it or reject it with a reason.
+3. Open the approved request and choose **Create purchase order**. Pick an active supplier, enter an order date and currency, and price each approved line. Each request can produce one order.
+4. Open the order and choose **Receive delivery**. Enter the delivery reference and quantities. For serialized items, enter one unique serial per unit and optionally record location and warranty. Posting updates the stock ledger and asset register together.
+5. The order shows ordered, received, and outstanding quantities, plus ordered and received values. An order closes automatically when fully received. Choose **Close unreceived balance** and record a reason if remaining units are canceled.
+6. Under **Catalogue**, choose **Low stock only** in the **Stock level** filter to find items whose available quantity is at or below a positive minimum.
+
+Attach a photo or PDF while receiving or later through **Delivery attachments** when private object storage is configured.
+
+Apply migration 0008 before starting the updated API against an existing shared database. Procurement Officers manage suppliers and orders. Finance Managers decide requests. Inventory Managers can read procurement and post deliveries. Posting and uploading delivery evidence require procurement read and stock posting permission.
 
 ## Employee directory
 

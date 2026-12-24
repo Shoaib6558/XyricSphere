@@ -12,7 +12,9 @@ import { assetFilters, assetUpdate, liveAssets } from "./live-assets.js";
 import { liveItemSettings } from "./live-item-settings.js";
 import { employeePickerFilters, handoverFilters, liveHandovers } from "./live-handovers.js";
 import { handoverInput, postHandovers, returnInput } from "./live-post-handovers.js";
-import { allocationMedia, liveMedia, mediaTargets, mediaTypes } from "./live-media.js";
+import { liveProcurement, purchaseOrderFilters, purchaseRequestFilters, supplierFilters } from "./live-procurement.js";
+import { goodsReceiptInput, orderCloseInput, purchaseDecision, purchaseOrderInput, purchasePosting, purchaseRequestInput, supplierArchive, supplierInput, supplierUpdate } from "./live-purchase-posting.js";
+import { liveMedia, mediaReadPermission, mediaTargets, mediaTypes, mediaWritePermission } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
 import { employeeArchive, employeeHistoryQuery, employeeInput, employeeListQuery, employeeMasterKind, employeeUpdate, liveEmployees, masterUpdate } from "./live-employees.js";
@@ -49,6 +51,8 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   const organization = liveOrganization(db);
   const employees = liveEmployees(db);
   const posting = postHandovers(db);
+  const purchase = purchasePosting(db);
+  const procurement = (response: Response) => liveProcurement(db, response.locals.account.organizationId);
   const handovers = (response: Response) => liveHandovers(db, response.locals.account.organizationId);
   const catalog = (response: Response) => liveCatalog(db, response.locals.account.organizationId);
   const itemSettings = (response: Response) => liveItemSettings(db, response.locals.account.organizationId);
@@ -125,6 +129,8 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
 
   const canReadInventory = allows("inventory.read");
   const canManageOrganization = allows("organization.manage");
+  const canReadProcurement = allows("procurement.read");
+  const canManageProcurement = allows("procurement.manage");
   const canReadAssignments = allows("assignment.read");
   const canPostAssignments = allows("assignment.manage");
   const canReadEmployees = allows("employee.read");
@@ -147,9 +153,10 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
       search: z.string().trim().max(120).optional(),
       kind: z.enum(schema.inventoryKind.enumValues).optional(),
       archived: z.enum(["true", "false"]).optional(),
+      lowStock: z.enum(["true", "false"]).optional(),
     }).safeParse(request.query);
     if (!filters.success) { problem(response, 400, "Choose a valid page, search, and catalogue filter."); return; }
-    response.json(await catalog(response).list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind, filters.data.archived === "true"));
+    response.json(await catalog(response).list(filters.data.page, filters.data.main, filters.data.sub, filters.data.search, filters.data.kind, filters.data.archived === "true", filters.data.lowStock === "true"));
   });
   router.post("/items", canManageCatalogue, async (request, response) => {
     const input = newItem.safeParse(request.body);
@@ -332,12 +339,88 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     response.status(result.replay ? 200 : 201).json(result);
   });
 
+
+  router.get("/procurement/suppliers", canReadProcurement, async (request, response) => {
+    const query = supplierFilters.safeParse(request.query);
+    if (!query.success) { problem(response, 400, "Choose valid supplier filters."); return; }
+    response.json(await procurement(response).suppliers(query.data));
+  });
+  router.post("/procurement/suppliers", canManageProcurement, async (request, response) => {
+    const input = supplierInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter valid supplier details."); return; }
+    response.status(201).json(await purchase.saveSupplier(response.locals.account, input.data));
+  });
+  router.patch("/procurement/suppliers/:id", canManageProcurement, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = supplierUpdate.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose valid supplier details and its current revision."); return; }
+    const { revision, ...fields } = input.data;
+    response.json(await purchase.saveSupplier(response.locals.account, fields, id.data, revision));
+  });
+  router.patch("/procurement/suppliers/:id/archive", canManageProcurement, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = supplierArchive.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose a supplier and its current revision."); return; }
+    response.json(await purchase.archiveSupplier(response.locals.account, id.data, input.data));
+  });
+  router.get("/procurement/requests", canReadProcurement, async (request, response) => {
+    const query = purchaseRequestFilters.safeParse(request.query);
+    if (!query.success) { problem(response, 400, "Choose valid purchase request filters."); return; }
+    response.json(await procurement(response).requests(query.data));
+  });
+  router.get("/procurement/requests/:id", canReadProcurement, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid purchase request."); return; }
+    response.json(await procurement(response).request(id.data));
+  });
+  router.post("/procurement/requests", canManageProcurement, async (request, response) => {
+    const input = purchaseRequestInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter a request date and unique items with positive quantities."); return; }
+    const record = await purchase.submitRequest(response.locals.account, input.data);
+    response.status(record.replay ? 200 : 201).json(record);
+  });
+  router.post("/procurement/requests/:id/decision", allows("procurement.approve"), async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = purchaseDecision.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose a decision and enter a reason if rejecting the request."); return; }
+    response.json(await purchase.decide(response.locals.account, id.data, input.data));
+  });
+  router.get("/procurement/orders", canReadProcurement, async (request, response) => {
+    const query = purchaseOrderFilters.safeParse(request.query);
+    if (!query.success) { problem(response, 400, "Choose valid purchase order filters."); return; }
+    response.json(await procurement(response).orders(query.data));
+  });
+  router.get("/procurement/orders/:id", canReadProcurement, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid purchase order."); return; }
+    response.json(await procurement(response).order(id.data));
+  });
+  router.post("/procurement/orders", canManageProcurement, async (request, response) => {
+    const input = purchaseOrderInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter the approved request, supplier, currency, dates, and line prices."); return; }
+    const record = await purchase.issueOrder(response.locals.account, input.data);
+    response.status(record.replay ? 200 : 201).json(record);
+  });
+  router.post("/procurement/orders/:id/receipts", canReadProcurement, allows("stock.post"), async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = goodsReceiptInput.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Enter valid receipt quantities, dates, document reference and serial numbers."); return; }
+    const record = await purchase.receive(response.locals.account, id.data, input.data);
+    response.status(record.replay ? 200 : 201).json(record);
+  });
+  router.post("/procurement/orders/:id/close", canManageProcurement, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = orderCloseInput.safeParse(request.body);
+    if (!id.success || !input.success) { problem(response, 400, "Choose an order and enter a reason for closing its balance."); return; }
+    response.json(await purchase.closeOrder(response.locals.account, id.data, input.data));
+  });
+
   router.get("/capabilities", (_request, response) => { response.json({ attachments: Boolean(media) }); });
   if (media) {
     router.get("/attachments/:type/:id", async (request, response) => {
       const target = mediaParent.safeParse(request.params);
       if (!target.success) { problem(response, 400, "Choose a valid attachment record."); return; }
-      const permission = allocationMedia(target.data.type) ? "assignment.read" : "inventory.read";
+      const permission = mediaReadPermission(target.data.type);
       if (!response.locals.account.permissions.includes(permission)) { problem(response, 403, "This role cannot view these attachments."); return; }
       response.json(await media.list(response.locals.account.organizationId, target.data));
     });
@@ -352,7 +435,7 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
         problem(response, 400, "Choose a valid attachment with a filename.");
         return;
       }
-      const permission = allocationMedia(target.data.type) ? "assignment.manage" : "attachment.write";
+      const permission = mediaWritePermission(target.data.type);
       if (!response.locals.account.permissions.includes(permission)) { problem(response, 403, "This role cannot add these attachments."); return; }
       const result = await media.save(target.data, {
         id: id.data, actor: response.locals.account, filename, mimeType, body: request.body,

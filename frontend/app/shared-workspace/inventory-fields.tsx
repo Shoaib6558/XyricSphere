@@ -36,10 +36,10 @@ export function itemInput(form: HTMLFormElement) {
   };
 }
 
-export function StorageLocationField({ locations, selected, label = "Storage location" }: {
-  locations: InventoryLocation[]; selected?: string | null; label?: string;
+export function StorageLocationField({ locations, selected, label = "Storage location", name = "locationId" }: {
+  locations: InventoryLocation[]; selected?: string | null; label?: string; name?: string;
 }) {
-  return <Field label={label}><select className={fieldClass} name="locationId" defaultValue={selected ?? ""}>
+  return <Field label={label}><select className={fieldClass} name={name} defaultValue={selected ?? ""}>
     <option value="">No location selected</option>
     {locations.map((location) => <option key={location.id} value={location.id}>{location.name} · {location.code}</option>)}
   </select></Field>;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { connectDatabase, permissions, schema, type Permission } from "@xyric-sphere/db";
 
@@ -63,7 +64,8 @@ export async function recordOrganizationEvent(tx: Transaction, actor: Actor, sub
 }
 
 type CodedMaster = typeof schema.branches | typeof schema.locations | typeof schema.departments | typeof schema.designations | typeof schema.employees
-  | typeof schema.inventoryItems | typeof schema.individualAssets | typeof schema.assetHandovers | typeof schema.assetReturns;
+  | typeof schema.inventoryItems | typeof schema.individualAssets | typeof schema.assetHandovers | typeof schema.assetReturns
+  | typeof schema.suppliers | typeof schema.purchaseRequests | typeof schema.purchaseOrders | typeof schema.goodsReceipts;
 
 export async function nextOrganizationCode(tx: Transaction, organizationId: string, table: CodedMaster, prefix: string) {
   const [value] = await tx.select({
@@ -73,3 +75,7 @@ export async function nextOrganizationCode(tx: Transaction, organizationId: stri
 }
 
 export class RecordUnavailable extends Error {}
+
+export function postingFingerprint(input: object) {
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}

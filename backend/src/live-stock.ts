@@ -28,9 +28,11 @@ export async function availableFromDate(tx: Transaction, organizationId: string,
   return Number(result.rows[0].balance);
 }
 
-export const linkedToHandover = sql`(
+export const linkedToWorkflow = sql`(
   exists(select 1 from asset_handover_lines as line
     where line."organizationId" = "stock_movements"."organizationId" and line."movementId" = "stock_movements"."id")
   or exists(select 1 from asset_returns as returned
     where returned."organizationId" = "stock_movements"."organizationId" and returned."movementId" = "stock_movements"."id")
+  or exists(select 1 from goods_receipt_lines as received
+    where received."organizationId" = "stock_movements"."organizationId" and received."movementId" = "stock_movements"."id")
 )`.mapWith(Boolean);

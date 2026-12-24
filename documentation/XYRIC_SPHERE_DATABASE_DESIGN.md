@@ -2,7 +2,7 @@
 
 ## Current schema
 
-The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Eighteen tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history. Migration 0006 added individual assets linked to scoped receipt and item records. Migration 0007 added handovers, handover lines, returns, and serialized custody states.
+The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Twenty-five tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history. Migration 0006 added individual assets linked to scoped receipt and item records. Migration 0007 added handovers, handover lines, returns, and serialized custody states. Migration 0008 added suppliers, purchase requests, purchase orders, and goods receipts with their lines.
 
 ```mermaid
 erDiagram
@@ -18,6 +18,15 @@ erDiagram
   ASSET_HANDOVER_LINES ||--o{ ASSET_RETURNS : receives
   STOCK_MOVEMENTS ||--o| ASSET_HANDOVER_LINES : posts
   STOCK_MOVEMENTS ||--o| ASSET_RETURNS : posts
+  SUPPLIERS ||--o{ PURCHASE_ORDERS : fulfills
+  PURCHASE_REQUESTS ||--|{ PURCHASE_REQUEST_LINES : specifies
+  PURCHASE_REQUESTS ||--o| PURCHASE_ORDERS : authorizes
+  PURCHASE_ORDERS ||--|{ PURCHASE_ORDER_LINES : contains
+  PURCHASE_ORDERS ||--o{ GOODS_RECEIPTS : receives
+  GOODS_RECEIPTS ||--|{ GOODS_RECEIPT_LINES : contains
+  PURCHASE_ORDER_LINES ||--o{ GOODS_RECEIPT_LINES : reconciles
+  STOCK_MOVEMENTS ||--o| GOODS_RECEIPT_LINES : posts
+  GOODS_RECEIPTS o|--o{ MEDIA_ATTACHMENTS : owns
   ACCOUNTS ||--o{ STOCK_MOVEMENTS : posts
   ACCOUNTS ||--o{ AUDIT_EVENTS : acts
   ACCOUNTS ||--o{ MEDIA_ATTACHMENTS : uploads
@@ -25,11 +34,13 @@ erDiagram
   STOCK_MOVEMENTS o|--o{ MEDIA_ATTACHMENTS : owns
 ```
 
-Each attachment references exactly one item, stock movement, serialized asset, handover, or return. Asset codes and serial numbers are unique within an organization. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
+Each attachment references exactly one item, stock movement, serialized asset, handover, return, or goods receipt. Asset codes and serial numbers are unique within an organization. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
 
 Employee edits use a revision check and write employment history and the audit event in the same transaction. Scoped foreign keys preserve employee relationships. Archived master records and profiles retain their codes and relationships. Profile revisions capture the historical labels for the department, designation and location, plus employment status and joining date.
 
 A scoped partial unique index permits one open assignment per serialized asset. Posting locks catalogue rows in order and commits all ledger entries, custody changes, and audit events together. Handovers and returns preserve history. Only the closing timestamp of an open handover line can change. The available balance and total held stock use separate ledger projections.
+
+Each approved request may produce one order. Orders retain the supplier name, currency, and agreed unit prices. Goods receipt lines link ordered items to immutable stock movements. Posting commits ledger entries, asset registrations, audit events and order status together. Received totals remain visible after early closure.
 
 ## Target ERD
 

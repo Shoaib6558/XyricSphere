@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import { assertPermission, Conflict, type Actor, type Database, type Transaction } from "./live-access.js";
 import { z } from "zod";
-import { availableDelta, availableFromDate, heldDelta, linkedToHandover } from "./live-stock.js";
+import { availableDelta, availableFromDate, heldDelta, linkedToWorkflow } from "./live-stock.js";
 import { matchingSerials, registerAssets, serialNumbers } from "./live-assets.js";
 
 const item = schema.inventoryItems;
@@ -63,6 +63,51 @@ export const newMovement = z.object({
   ...unitCostFields,
 }).strict().refine(pairedCost).refine((input) => input.kind === "receipt" || (!input.serialNumbers && !input.locationId && !input.supplierReference && !input.warrantyUntil && input.unitCostMinor === undefined));
 
+export function lockReceiptCodes(tx: Transaction, organizationId: string) {
+  return tx.execute(sql`select pg_advisory_xact_lock(802459, hashtext(${organizationId}))`);
+}
+
+export async function postInventoryMovement(tx: Transaction, actor: Actor, input: z.infer<typeof newMovement>) {
+  const { organizationId } = actor;
+  const scope = (table: typeof item | typeof movement) => eq(table.organizationId, organizationId);
+  await assertPermission(tx, actor, "stock.post");
+  if (input.serialNumbers) await lockReceiptCodes(tx, organizationId);
+  const [current] = await tx.select().from(item)
+    .where(and(scope(item), eq(item.id, input.itemId))).for("update");
+  if (!current) throw new Conflict("Choose an existing inventory item.");
+  const [existing] = await tx.select().from(movement).where(and(scope(movement), eq(movement.idempotencyKey, input.idempotencyKey)));
+  if (existing) {
+    if (existing.itemId !== input.itemId || existing.actorId !== actor.id || existing.kind !== input.kind
+      || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference
+      || (existing.unitCostMinor ?? undefined) !== input.unitCostMinor || (existing.currency ?? undefined) !== input.currency
+      || (existing.locationId ?? undefined) !== input.locationId || (existing.warrantyUntil ?? undefined) !== input.warrantyUntil
+      || (existing.supplierReference ?? undefined) !== input.supplierReference
+      || !await matchingSerials(tx, organizationId, existing.id, input.serialNumbers ?? [])) {
+      throw new Conflict("This posting reference has already been used for a different request.");
+    }
+    return { entry: existing, replayed: true };
+  }
+  if (current.archivedAt) throw new Conflict("Restore this item before posting stock.");
+  if (current.serialized && input.kind === "receipt" && input.serialNumbers?.length !== input.quantity) {
+    throw new Conflict("Enter one unique serial number for each received unit.");
+  }
+  if (!current.serialized && input.serialNumbers) throw new Conflict("Choose a serialized item to register individual units.");
+  await checkInventoryLocation(tx, organizationId, input.locationId);
+  if (input.kind === "consumable_issue") {
+    if (current.kind !== "consumable") throw new Conflict("Choose a consumable item.");
+    const balance = await availableFromDate(tx, organizationId, input.itemId, input.postingDate);
+    if (input.quantity > balance) throw new Conflict("Available stock is " + Math.max(0, balance) + " units.");
+  }
+  const { serialNumbers: serials, ...posting } = input;
+  const [entry] = await tx.insert(movement).values({ ...posting, organizationId, actorId: actor.id }).onConflictDoNothing({
+    target: [movement.organizationId, movement.idempotencyKey],
+  }).returning();
+  if (!entry) throw new Conflict("This posting reference is already in use.");
+  if (serials) await registerAssets(tx, actor, entry, serials, current.locationId);
+  await tx.insert(audit).values({ organizationId, actorId: actor.id, subjectId: entry.id, action: "stock." + entry.kind });
+  return { entry, replayed: false };
+}
+
 export function liveCatalog(db: Database, organizationId: string) {
   const scope = (table: typeof item | typeof category | typeof movement | typeof audit) => eq(table.organizationId, organizationId);
   const costedReceipt = sql`from ${movement} as priced where priced."itemId" = ${item.id} and priced."organizationId" = ${item.organizationId}
@@ -107,7 +152,7 @@ export function liveCatalog(db: Database, organizationId: string) {
       }).from(stock).where(sql`${stock.available} > 0`)
         .groupBy(stock.categoryId, stock.kind, stock.currency).orderBy(stock.categoryId, stock.kind, stock.currency);
     },
-    async list(page: number, main?: string, sub?: string, search?: string, kind?: typeof schema.inventoryKind.enumValues[number], archived = false) {
+    async list(page: number, main?: string, sub?: string, search?: string, kind?: typeof schema.inventoryKind.enumValues[number], archived = false, lowStock = false) {
       const pageSize = 50;
       const terms = search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const lookup = sql`lower(concat_ws(' ', ${item.name}, ${item.code}, ${item.sku}, ${item.brand}, ${item.model}, ${category.name},
@@ -127,7 +172,9 @@ export function liveCatalog(db: Database, organizationId: string) {
           kind ? eq(item.kind, kind) : undefined,
           ...searchConditions,
         ))
-        .groupBy(item.id, category.name).orderBy(asc(item.code))
+        .groupBy(item.id, category.name)
+        .having(lowStock ? sql`${item.minimumStock} > 0 and ${available} <= ${item.minimumStock}` : undefined)
+        .orderBy(asc(item.code))
         .offset((page - 1) * pageSize).limit(pageSize + 1);
       return { rows: rows.slice(0, pageSize), page, hasMore: rows.length > pageSize };
     },
@@ -146,49 +193,10 @@ export function liveCatalog(db: Database, organizationId: string) {
         return created;
       });
     },
-    async post(input: z.infer<typeof newMovement>, actor: Actor) {
-      return db.transaction(async (tx) => {
-        await assertPermission(tx, actor, "stock.post");
-        if (input.serialNumbers) await tx.execute(sql`select pg_advisory_xact_lock(802459, hashtext(${organizationId}))`);
-        const [current] = await tx.select().from(item)
-          .where(and(scope(item), eq(item.id, input.itemId))).for("update");
-        if (!current) throw new Conflict("Choose an existing inventory item.");
-        const [existing] = await tx.select().from(movement).where(and(scope(movement), eq(movement.idempotencyKey, input.idempotencyKey)));
-        if (existing) {
-          if (existing.itemId !== input.itemId || existing.actorId !== actor.id || existing.kind !== input.kind
-            || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference
-            || (existing.unitCostMinor ?? undefined) !== input.unitCostMinor || (existing.currency ?? undefined) !== input.currency
-            || (existing.locationId ?? undefined) !== input.locationId || (existing.warrantyUntil ?? undefined) !== input.warrantyUntil
-            || (existing.supplierReference ?? undefined) !== input.supplierReference
-            || !await matchingSerials(tx, organizationId, existing.id, input.serialNumbers ?? [])) {
-            throw new Conflict("This posting reference has already been used for a different request.");
-          }
-          return { entry: existing, replayed: true };
-        }
-        if (current.archivedAt) throw new Conflict("Restore this item before posting stock.");
-        if (current.serialized && input.kind === "receipt" && input.serialNumbers?.length !== input.quantity) {
-          throw new Conflict("Enter one unique serial number for each received unit.");
-        }
-        if (!current.serialized && input.serialNumbers) throw new Conflict("Choose a serialized item to register individual units.");
-        await checkInventoryLocation(tx, organizationId, input.locationId);
-        if (input.kind === "consumable_issue") {
-          if (current.kind !== "consumable") throw new Conflict("Choose a consumable item.");
-          const balance = await availableFromDate(tx, organizationId, input.itemId, input.postingDate);
-          if (input.quantity > balance) throw new Conflict("Available stock is " + Math.max(0, balance) + " units.");
-        }
-        const { serialNumbers: serials, ...posting } = input;
-        const [entry] = await tx.insert(movement).values({ ...posting, organizationId, actorId: actor.id }).onConflictDoNothing({
-          target: [movement.organizationId, movement.idempotencyKey],
-        }).returning();
-        if (!entry) throw new Conflict("This posting reference is already in use.");
-        if (serials) await registerAssets(tx, actor, entry, serials, current.locationId);
-        await tx.insert(audit).values({ organizationId, actorId: actor.id, subjectId: entry.id, action: "stock." + entry.kind });
-        return { entry, replayed: false };
-      });
-    },
+    post: (input: z.infer<typeof newMovement>, actor: Actor) => db.transaction((tx) => postInventoryMovement(tx, actor, input)),
     history: () => db.select({
       id: movement.id, code: item.code, item: item.name, action: movement.kind,
-      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference, workflowEvidence: linkedToHandover,
+      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference, workflowEvidence: linkedToWorkflow,
     }).from(movement).innerJoin(item, and(scope(item), eq(item.id, movement.itemId))).where(scope(movement))
       .orderBy(desc(movement.createdAt)).limit(50),
     events: () => db.select({

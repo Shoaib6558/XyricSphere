@@ -103,6 +103,30 @@ A handover accepts `employeeId`, `postingDate`, optional `expectedReturnDate`, `
 
 Files on `handover` and `return` records require assignment permissions. Inventory file reads use inventory permissions. Evidence for a handover or return belongs on that record, where the assignment access policy applies.
 
+### Procurement
+
+Paths in this table are relative to `/api/v1/live`.
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `GET /procurement/suppliers` | Procurement read | Page suppliers by `search` or `active=true`. |
+| `POST /procurement/suppliers` | Procurement manage | Create a supplier with `name` and optional `email`, `phone`, or `notes`. |
+| `PATCH /procurement/suppliers/:id` | Procurement manage | Update supplier details with the current `revision`. |
+| `PATCH /procurement/suppliers/:id/archive` | Procurement manage | Archive or restore with `archived` and `revision`. |
+| `GET /procurement/requests` | Procurement read | Page requests by `search` or `status`. |
+| `GET /procurement/requests/:id` | Procurement read | Read request lines, decision, and linked order. |
+| `POST /procurement/requests` | Procurement manage | Submit `requestDate`, `idempotencyKey`, optional `notes`, and up to 24 lines with `itemId` and `quantity`. |
+| `POST /procurement/requests/:id/decision` | Procurement approve | Record `decision` as `approved` or `rejected`. Supply a `note` for rejection. |
+| `GET /procurement/orders` | Procurement read | Page orders by `search` or `status`. |
+| `GET /procurement/orders/:id` | Procurement read | Read ordered, received, and outstanding quantities, goods receipts, and totals in minor units. |
+| `POST /procurement/orders` | Procurement manage | Issue with `requestId`, `supplierId`, `idempotencyKey`, `orderDate`, `currency`, optional `expectedDate` and `notes`, and `prices` with `requestLineId` and `unitCostMinor`. |
+| `POST /procurement/orders/:id/receipts` | Procurement read and stock post | Post `postingDate`, `documentReference`, `idempotencyKey`, optional `notes`, and `lines` with `orderLineId`, `quantity`, and optional `serialNumbers`, `locationId`, and `warrantyUntil`. |
+| `POST /procurement/orders/:id/close` | Procurement manage | Close the unreceived balance with a `reason`. |
+
+Dates use ISO calendar format. The receipt cost and currency come from the order. New requests, orders, and receipts return HTTP 201. Exact retries return HTTP 200 with the original record. Over-receipt and conflicting retries return HTTP 409. Catalogue lists accept `lowStock=true` to find items with available quantity at or below a positive minimum.
+
 ### Private record attachments
 
-With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, `asset`, `handover`, or `return`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, `asset`, `handover`, `return`, or `goods_receipt`. Accounts with the record’s write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with the record’s read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+
+Inventory attachments use inventory read and attachment write permissions. Handover and return attachments use assignment read and assignment manage permissions. Goods receipt attachments require procurement read to view and stock posting permission to upload.

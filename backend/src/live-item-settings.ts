@@ -2,6 +2,7 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import type { z } from "zod";
 import { assertPermission, Conflict, RecordUnavailable, recordOrganizationEvent, type Actor, type Database, type Transaction } from "./live-access.js";
+import { hasOpenPurchaseOrder } from "./live-procurement.js";
 import { availableDelta, heldDelta } from "./live-stock.js";
 import { checkInventoryLocation, type itemArchive, type itemUpdate } from "./live-catalog.js";
 
@@ -38,6 +39,7 @@ export function liveItemSettings(db: Database, organizationId: string) {
         const current = await lockItem(tx, id, revision);
         if (current.archivedAt) throw new Conflict("Restore this item before editing it.");
         if (current.kind !== input.kind || current.serialized !== input.serialized) {
+          if (await hasOpenPurchaseOrder(tx, organizationId, id)) throw new Conflict("Complete or close open purchase orders before changing tracking.");
           const [posted] = await tx.select({ id: stock.id }).from(stock).where(and(stockScope, eq(stock.itemId, id))).limit(1);
           if (posted) throw new Conflict("Tracking cannot change after stock has been posted.");
         }
@@ -58,6 +60,7 @@ export function liveItemSettings(db: Database, organizationId: string) {
         const current = await lockItem(tx, id, revision);
         if (archived === Boolean(current.archivedAt)) return current;
         if (archived) {
+          if (await hasOpenPurchaseOrder(tx, organizationId, id)) throw new Conflict("Complete or close open purchase orders before archiving this item.");
           const [balance] = await tx.select({ quantity: heldQuantity }).from(stock).where(and(stockScope, eq(stock.itemId, id)));
           if (balance.quantity !== 0) throw new Conflict("An item with stock on hand cannot be archived.");
         }

@@ -85,6 +85,7 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
     [defaultOrganizationId, randomUUID(), pooledItem, admin]);
   await migrateThrough(db, 7);
   await pool.query("update organization_roles set permissions = array['inventory.read'] where \"organizationId\" = $1 and key = 'hr_manager'", [defaultOrganizationId]);
+  await migrateThrough(db, 8);
   await migrate(db, { migrationsFolder });
   await migrate(db, { migrationsFolder });
 
@@ -502,6 +503,108 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
       await request(readOnly, "/attachment-file/" + id, 404);
       await change(first, "/roles/viewer/permissions", 200, { permissions: ["assignment.read"] });
     }
+  });
+
+  await context.test("procurement receipts reconcile partial deliveries, stock, evidence and permissions", async () => {
+    const root = "/procurement";
+    await send(root + "/orders", 401);
+    await request(readOnly, root + "/orders", 403);
+    await change(first, "/roles/viewer/permissions", 200, { permissions: ["procurement.read"] });
+    assert.equal((await list(readOnly, root + "/orders")).rows.length, 0);
+    const supplier = await create(first, root + "/suppliers", { name: "Office Supply Partner" });
+    assert.equal(supplier.code, "SUP-001");
+    await create(first, root + "/suppliers", { name: "office supply partner" }, 409);
+    await create(readOnly, root + "/suppliers", { name: "Unauthorized" }, 403);
+    assert.equal((await list(second, root + "/suppliers")).rows.length, 0);
+    const serial = await create(first, "/items", { categoryId: oldCategory, name: "Procured laptop", kind: "fixed_asset", serialized: true });
+    const supply = await create(first, "/items", { categoryId: oldCategory, name: "Procured supplies", kind: "consumable", minimumStock: 1 });
+    assert.ok((await list(first, "/items?search=Procured&lowStock=true")).rows.some((row) => row.id === supply.id));
+    const draft = { idempotencyKey: randomUUID(), requestDate: "2026-03-01", lines: [{ itemId: serial.id, quantity: 2 }, { itemId: supply.id, quantity: 4 }] };
+    await create(second, root + "/requests", draft, 409);
+    const submitted = await create(first, root + "/requests", draft);
+    assert.equal(submitted.code, "PR-001");
+    assert.equal((await create(first, root + "/requests", draft, 200)).id, submitted.id);
+    const requestPath = root + "/requests/" + submitted.id;
+    await request(second, requestPath, 404);
+    const submittedDetail = await list(first, requestPath);
+    const orderInput = { idempotencyKey: randomUUID(), requestId: submitted.id, supplierId: supplier.id, orderDate: "2026-03-02", currency: "PKR",
+      prices: submittedDetail.lines.map((line) => ({ requestLineId: line.id, unitCostMinor: line.itemId === serial.id ? 1200 : 100 })) };
+    await create(first, root + "/orders", orderInput, 409);
+    await create(readOnly, requestPath + "/decision", { decision: "approved" }, 403);
+    await create(first, requestPath + "/decision", { decision: "rejected" }, 400);
+    await create(first, requestPath + "/decision", { decision: "approved" }, 200);
+    const ordered = await create(first, root + "/orders", orderInput);
+    assert.equal(ordered.code, "PO-001");
+    assert.equal((await create(first, root + "/orders", orderInput, 200)).id, ordered.id);
+    await create(first, root + "/orders", { ...orderInput, idempotencyKey: randomUUID() }, 409);
+    await change(first, root + "/suppliers/" + supplier.id + "/archive", 409, { revision: supplier.revision, archived: true });
+    await change(first, "/items/" + supply.id + "/archive", 409, { revision: supply.revision, archived: true });
+    const orderPath = root + "/orders/" + ordered.id;
+    await request(second, orderPath, 404);
+    const opened = await list(readOnly, orderPath);
+    assert.equal(opened.orderedValueMinor, "2800");
+    const serialLine = opened.lines.find((line) => line.itemId === serial.id);
+    const supplyLine = opened.lines.find((line) => line.itemId === supply.id);
+    const delivery = { idempotencyKey: randomUUID(), postingDate: "2026-03-03", documentReference: "DEL-1",
+      lines: [{ orderLineId: serialLine.id, quantity: 1, serialNumbers: ["P6-TEST-001"], locationId: location.id }, { orderLineId: supplyLine.id, quantity: 2 }] };
+    const receiptPath = orderPath + "/receipts";
+    await create(readOnly, receiptPath, delivery, 403);
+    await create(first, receiptPath, { ...delivery, lines: [delivery.lines[0], { ...delivery.lines[1], quantity: 5 }] }, 409);
+    assert.equal((await list(first, "/items/" + serial.id)).available, 0);
+    const received = await create(first, receiptPath, delivery);
+    assert.equal(received.code, "GRN-001");
+    assert.equal((await create(first, receiptPath, delivery, 200)).id, received.id);
+    assert.equal((await list(first, "/items/" + serial.id)).available, 1);
+    assert.equal((await list(first, "/items/" + supply.id)).available, 2);
+    assert.equal((await list(first, "/items?search=Procured&lowStock=true")).rows.length, 0);
+    assert.equal((await list(first, orderPath)).receivedValueMinor, "1400");
+    await assert.rejects(pool.query("delete from goods_receipts where id = $1", [received.id]), /append-only/);
+    const attachment = randomUUID();
+    const target = "/attachments/goods_receipt/" + received.id;
+    const headers = { "Content-Type": "image/png", "X-Attachment-Id": attachment, "X-Filename": "delivery.png" };
+    await send(target, 201, { method: "POST", cookie: first.cookie, headers, body: png });
+    assert.equal((await list(readOnly, target))[0].id, attachment);
+    await request(second, "/attachment-file/" + attachment, 404);
+    const movement = (await pool.query('select "movementId" from goods_receipt_lines where "receiptId" = $1 limit 1', [received.id])).rows[0].movementId;
+    await send("/attachments/movement/" + movement, 409, { method: "POST", cookie: first.cookie, headers: { ...headers, "X-Attachment-Id": randomUUID() }, body: png });
+    const race = await Promise.all(["DEL-2", "DEL-3"].map((documentReference) => fetch(origin + "/api/v1/live" + receiptPath, {
+      method: "POST", signal: AbortSignal.timeout(10_000), headers: { origin, cookie: first.cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...delivery, idempotencyKey: randomUUID(), documentReference, lines: [delivery.lines[1]] }),
+    })));
+    assert.deepEqual(race.map((response) => response.status).sort(), [201, 409]);
+    await Promise.all(race.map((response) => response.json()));
+    const partial = await list(first, orderPath);
+    assert.equal(partial.status, "open");
+    assert.equal(partial.lines.find((line) => line.id === supplyLine.id).remaining, 0);
+    await create(first, orderPath + "/close", { reason: "Supplier canceled the final unit." }, 200);
+    const closed = await list(first, orderPath);
+    assert.equal(closed.status, "closed");
+    assert.equal(closed.receivedValueMinor, "1600");
+    assert.equal(closed.lines.find((line) => line.id === serialLine.id).remaining, 1);
+    await create(first, receiptPath, { ...delivery, idempotencyKey: randomUUID() }, 409);
+    const replenishment = await create(first, root + "/requests", { ...draft, idempotencyKey: randomUUID(), lines: [{ itemId: supply.id, quantity: 1 }] });
+    const replenishmentPath = root + "/requests/" + replenishment.id;
+    await create(first, replenishmentPath + "/decision", { decision: "approved" }, 200);
+    const replenishmentRequest = await list(first, replenishmentPath);
+    const replenishmentOrder = await create(first, root + "/orders", { ...orderInput, idempotencyKey: randomUUID(), requestId: replenishment.id,
+      prices: [{ requestLineId: replenishmentRequest.lines[0].id, unitCostMinor: 100 }] });
+    const replenishmentOrderPath = root + "/orders/" + replenishmentOrder.id;
+    const replenishmentDetail = await list(first, replenishmentOrderPath);
+    await create(first, replenishmentOrderPath + "/receipts", { ...delivery, idempotencyKey: randomUUID(), documentReference: "DEL-4",
+      lines: [{ orderLineId: replenishmentDetail.lines[0].id, quantity: 1 }] });
+    const completed = await list(first, replenishmentOrderPath);
+    assert.equal(completed.status, "complete");
+    assert.equal(completed.orderedValueMinor, completed.receivedValueMinor);
+    assert.equal(completed.lines[0].remaining, 0);
+    const issues = await Promise.all(["ISSUE-1", "ISSUE-2"].map((reference) => fetch(origin + "/api/v1/live/movements", {
+      method: "POST", signal: AbortSignal.timeout(10_000), headers: { origin, cookie: first.cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "consumable_issue", idempotencyKey: randomUUID(), itemId: supply.id, quantity: 4, postingDate: "2026-03-04", reference }),
+    })));
+    assert.deepEqual(issues.map((response) => response.status).sort(), [201, 409]);
+    await Promise.all(issues.map((response) => response.json()));
+    assert.equal((await list(first, "/items/" + supply.id)).available, 1);
+    assert.equal((await list(first, replenishmentOrderPath)).receivedValueMinor, "100");
+    await change(first, root + "/suppliers/" + supplier.id + "/archive", 200, { revision: supplier.revision, archived: true });
   });
 
   await request(first, "/session", 204, "DELETE", {});

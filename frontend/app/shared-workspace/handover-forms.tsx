@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { dateKey } from "../prototype/model";
 import { Field, fieldClass, primary, secondary } from "../prototype/ui";
-import { request, RequestError } from "./request";
+import { usePostingRequest, WorkflowPicker } from "./workflow-fields";
 
 export type EmployeeChoice = { id: string; code: string; name: string; department: string; status: string; archivedAt: string | null };
 export type PickedItem = { id: string; code: string; name: string; kind: "fixed_asset" | "consumable"; available: number; serialized: boolean };
 type PickedAsset = { id: string; code: string; serialNumber: string };
-export type Page<T> = { rows: T[]; page: number; hasMore: boolean };
 
 export const returnLabels = { good: "Good", damaged: "Damaged", under_repair: "Under repair", missing: "Missing", lost: "Lost" };
 export type ReturnCondition = keyof typeof returnLabels;
@@ -36,65 +35,7 @@ const itemLabel = (item: PickedItem) => item.code + " · " + item.name;
 const assetLabel = (asset: PickedAsset) => asset.code + " · " + asset.serialNumber;
 const fileTypes = "image/jpeg,image/png,image/webp,application/pdf";
 
-export function useWorkflowData<T>(endpoint: string | undefined, onExpired: () => void, version = 0) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError("");
-    setData(undefined);
-    setLoading(Boolean(endpoint));
-    if (endpoint) request<T>(endpoint, "GET", undefined, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setData(result); })
-      .catch((reason: unknown) => {
-        if (controller.signal.aborted) return;
-        if (reason instanceof RequestError && reason.status === 401) onExpired();
-        setError(reason instanceof Error ? reason.message : "The request could not be completed.");
-      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [endpoint, onExpired, version]);
-  return { data, error, loading };
-}
-
-export function WorkflowPicker<T extends { id: string }>({ endpoint, label, format, pick, selected, allowed, onExpired }: {
-  endpoint: string; label: string; format: (record: T) => string; pick: (record?: T) => void;
-  selected?: T; allowed?: (record: T) => boolean; onExpired: () => void;
-}) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const query = new URLSearchParams({ page: String(page), search });
-  const { data, error, loading } = useWorkflowData<Page<T>>(selected ? undefined : endpoint + (endpoint.includes("?") ? "&" : "?") + query, onExpired);
-  const rows = allowed ? (data?.rows ?? []).filter(allowed) : data?.rows ?? [];
-  if (selected) return <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
-    <strong>{format(selected)}</strong>
-    <button type="button" className="text-sm font-bold text-brand hover:underline" onClick={() => pick(undefined)}>Change {label.toLowerCase()}</button>
-  </div>;
-  return <div className="grid gap-2">
-    <Field label={"Find " + label.toLowerCase()}><input type="search" className={fieldClass} maxLength={120} value={search}
-      onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></Field>
-    <Field label={label}><select className={fieldClass} value="" onChange={(event) => pick(rows.find((record) => record.id === event.target.value))}>
-      <option value="">{loading ? "Loading…" : "Choose " + label.toLowerCase()}</option>
-      {rows.map((record) => <option key={record.id} value={record.id}>{format(record)}</option>)}
-    </select></Field>
-    {error && <p className="text-sm text-danger" role="alert">{error}</p>}
-    {(page > 1 || data?.hasMore) && <div className="flex gap-2">
-      <button type="button" className={secondary} disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous choices</button>
-      <button type="button" className={secondary} disabled={loading || !data?.hasMore} onClick={() => setPage(page + 1)}>Next choices</button>
-    </div>}
-  </div>;
-}
-
 type DraftLine = { key: number; item?: PickedItem; asset?: PickedAsset; quantity: string; condition: "good" | "fair" };
-
-function usePostingRequest() {
-  const pending = useRef<{ payload: string; key: string } | undefined>(undefined);
-  return (body: object) => {
-    const payload = JSON.stringify(body);
-    if (pending.current?.payload !== payload) pending.current = { payload, key: crypto.randomUUID() };
-    return { ...body, idempotencyKey: pending.current.key };
-  };
-}
 
 export function HandoverForm({ busy, photos, consumables, onExpired, submit }: {
   busy: boolean; photos: boolean; consumables: boolean; onExpired: () => void; submit: Submission;

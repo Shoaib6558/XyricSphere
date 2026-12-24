@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added suppliers, purchase approvals, purchase orders, partial goods receipts, delivery photos and PDFs, and a low-stock catalogue filter.
+
 - Added multi-item employee handovers, partial returns, serialized custody, clearance checklists, printable acknowledgment, and private evidence on handovers and returns.
 
 - Added editable shared catalogue records, category renaming, archive and restore, serialized receipt posting, an individual asset register, warranty details, history, and asset photos.
