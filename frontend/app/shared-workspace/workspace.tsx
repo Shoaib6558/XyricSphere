@@ -334,7 +334,7 @@ export function SharedWorkspace() {
   return (
     <>
       {!account ? <main className="mx-auto grid min-h-dvh max-w-md content-center gap-5 px-5 py-7">
-        <Brand />
+        <div className="flex justify-center py-2"><Brand /></div>
         {feedback}
           <form onSubmit={signIn} className={card + " grid max-w-md gap-4 p-5"}>
             <h2 className="text-lg font-bold">Sign in</h2>

@@ -51,7 +51,7 @@ export function SharedValuation({ categories, rows }: { categories: Category[]; 
       <div className="grid border-y border-line sm:grid-cols-3">
         {[[ "Total inventory value", assets + consumables ], [ "Fixed asset value", assets ], [ "Consumables value", consumables ]].map(([label, value], index) => (
           <div key={String(label)} className={"min-w-0 px-5 py-3.5 " + (index === 0 ? "bg-navy text-white" : "bg-tint/50")}>
-            <p className="text-xs font-semibold">{label}</p>
+            <p className={"text-xs font-semibold " + (index === 0 ? "text-brass" : "text-muted")}>{label}</p>
             <p className="mt-2 text-xl font-bold tracking-tight wrap-break-word tabular-nums">{currency ? moneyLabel(BigInt(value), currency) : "Unpriced"}</p>
           </div>
         ))}

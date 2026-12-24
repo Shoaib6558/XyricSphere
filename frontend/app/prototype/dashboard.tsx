@@ -64,7 +64,7 @@ export function Dashboard({ workspace, viewInventory, viewValuation, viewActivit
     ...category,
     count: activeItems.filter((item) => matchesCategory(workspace.categories, item.categoryId, category.id, "")).length,
   }));
-  const categoryColors = ["var(--color-chart-blue)", "var(--color-chart-light)", "#7b5cc0", "#329e8a", "#e9ab54"];
+  const categoryColors = ["var(--color-chart-blue)", "var(--color-chart-light)", "var(--color-chart-slate)", "var(--color-chart-jade)", "var(--color-chart-clay)"];
   let progress = 0;
   const stops = categories.flatMap((category, index) => {
     if (!category.count) return [];

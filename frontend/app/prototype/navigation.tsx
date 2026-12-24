@@ -1,4 +1,7 @@
-import { ArrowDownToLine, ArrowLeftRight, Boxes, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, Package, RotateCcw, Store, Tag, Users, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, Boxes, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, RotateCcw, Store, Tag, Users, Wrench, type LucideIcon } from "lucide-react";
+
+import Image from "next/image";
+import brandMark from "../icon.png";
 
 const categoryMenu = {
   label: "Categories",
@@ -41,12 +44,10 @@ export type NavigationGroup<T> = { label: string; items: readonly (Item<T> | { l
 export function Brand() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand text-white shadow-sm">
-        <Package className="size-[21px]" aria-hidden="true" strokeWidth={2.15} />
-      </span>
+      <Image src={brandMark} width={40} height={40} alt="" className="size-10 shrink-0 rounded-full" />
       <div>
-        <p className="text-[19px] leading-none font-extrabold tracking-[-0.055em]">XyricSphere</p>
-        <p className="mt-1 text-[10px] leading-none font-medium tracking-wide opacity-75">Office inventory</p>
+        <p className="text-[19px] leading-none font-extrabold tracking-[-0.045em]">XyricSphere</p>
+        <p className="mt-1 text-[11px] leading-none font-medium tracking-wide opacity-80">Office inventory</p>
       </div>
     </div>
   );
@@ -65,8 +66,8 @@ export function Navigation<T extends string>({ view, onNavigate, groups, mobile 
       <li key={page}>
         <button type="button" aria-current={active ? "page" : undefined} onClick={() => onNavigate(page)}
           className={rowClass + (active ? selected : idle)}>
-          {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-chart-light" />}
-          <Icon className="size-[17px] shrink-0" aria-hidden="true" strokeWidth={1.8} /> {label}
+          {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brass" />}
+          <Icon className={"size-[17px] shrink-0 " + (active && !mobile ? "text-brass" : "")} aria-hidden="true" strokeWidth={1.8} /> {label}
         </button>
       </li>
     );
