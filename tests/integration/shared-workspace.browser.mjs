@@ -22,6 +22,16 @@ test("the shared workspace supports organization and employee setup and enforces
   }
 
   const page = await signIn(admin, { width: 1440, height: 920 });
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator("summary").filter({ hasText: /^Create user$/ }).click();
+  const user = page.getByRole("form", { name: "Create user" });
+  await user.getByLabel("Display name").fill("Browser test user");
+  await user.getByLabel("User email").fill("created-user@example.test");
+  await user.getByLabel("Initial password").fill(password);
+  await user.getByRole("button", { name: "Create user" }).click();
+  await page.getByText("User created.", { exact: true }).waitFor();
+  await page.getByText("created-user@example.test", { exact: true }).waitFor();
   await page.getByText("Organization setup", { exact: true }).click();
   const organizationForm = page.getByRole("form", { name: "Organization profile" });
   await organizationForm.getByLabel("Organization name").fill("Phase 2 Browser Organization");
@@ -39,7 +49,20 @@ test("the shared workspace supports organization and employee setup and enforces
   await page.getByText("Location added.").waitFor();
   await page.getByText("Equipment room", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Employees", exact: true }).click();
+  await page.getByRole("button", { name: "Manage main categories" }).click();
+  const category = page.getByRole("form", { name: "Add category" });
+  await category.getByLabel("Category name").fill("Supplies for testing");
+  await category.getByRole("button", { name: "Save category" }).click();
+  await page.getByText("Category created.").waitFor();
+  await nav.getByRole("button", { name: "Subcategories", exact: true }).click();
+  await category.getByLabel("Parent category").selectOption({ label: "Supplies for testing" });
+  await category.getByLabel("Category name").fill("Stationery for testing");
+  await category.getByRole("button", { name: "Save category" }).click();
+  await page.getByRole("region", { name: "Category hierarchy" }).getByText("Stationery for testing", { exact: true }).waitFor();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search workspace" });
+  await search.getByRole("searchbox").fill("Employees");
+  await search.getByRole("button", { name: "Employees", exact: true }).click();
   const employees = page.getByRole("region", { name: "Employee directory" });
   await employees.getByRole("button", { name: "Departments", exact: true }).click();
   await employees.getByLabel("Department name").fill("Operations");
@@ -88,6 +111,8 @@ test("the shared workspace supports organization and employee setup and enforces
   await profile.getByRole("button", { name: "Close dialog" }).click();
   await page.setViewportSize({ width: 1440, height: 920 });
 
+  await nav.getByRole("button", { name: "Inventory", exact: true }).click();
+  await page.getByText("New inventory item", { exact: true }).click();
   const itemForm = page.getByRole("form", { name: "Add catalogue item" });
   await itemForm.getByLabel("Item name").fill("Browser serialized equipment");
   await itemForm.getByLabel("Main category").selectOption({ label: "IT Equipment" });
@@ -103,8 +128,9 @@ test("the shared workspace supports organization and employee setup and enforces
   await item.getByText("Browser Brand", { exact: true }).waitFor();
   await item.getByRole("button", { name: "Close dialog" }).click();
 
+  await nav.getByRole("button", { name: "Stock Inward", exact: true }).click();
   const posting = page.getByRole("form", { name: "Post stock movement" });
-  await posting.getByLabel("Inventory item").selectOption({ label: "Browser serialized equipment · ITM-001" });
+  await posting.getByLabel("Inventory item", { exact: true }).selectOption({ label: "Browser serialized equipment · ITM-001" });
   await posting.getByLabel("Quantity", { exact: true }).fill("2");
   await posting.getByLabel("Reference", { exact: true }).fill("Browser serial receipt");
   await posting.getByLabel("Serial numbers", { exact: true }).fill("BROWSER-SERIAL-A\nBROWSER-SERIAL-B");
@@ -126,7 +152,7 @@ test("the shared workspace supports organization and employee setup and enforces
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.setViewportSize({ width: 1440, height: 920 });
 
-  await page.getByRole("button", { name: "Handovers and returns", exact: true }).click();
+  await page.getByRole("button", { name: "Assignments", exact: true }).click();
   const workflow = page.getByRole("region", { name: "Equipment handovers" });
   await workflow.getByRole("button", { name: "New handover", exact: true }).click();
   const handoverForm = page.getByRole("form", { name: "Post employee handover" });
@@ -196,6 +222,7 @@ test("the shared workspace supports organization and employee setup and enforces
   await order.getByText(/Closed balance · Final unit canceled/).waitFor();
   await order.getByRole("button", { name: "Close dialog" }).click();
 
+  await nav.getByRole("button", { name: "Maintenance", exact: true }).click();
   await page.getByRole("button", { name: "AST-002", exact: true }).click();
   const lifecycleAsset = page.getByRole("dialog", { name: "AST-002", exact: true });
   await lifecycleAsset.getByLabel("Lifecycle action").selectOption("reported");
@@ -208,9 +235,12 @@ test("the shared workspace supports organization and employee setup and enforces
   await lifecycleAsset.getByText("LFC-002 · Complete repair", { exact: true }).waitFor();
   await lifecycleAsset.getByRole("button", { name: "Close dialog" }).click();
 
-  await page.getByRole("button", { name: "Open shared reports", exact: true }).click();
-  const sharedReports = page.getByRole("dialog", { name: "Shared reports" });
+  await nav.getByRole("button", { name: "Reports", exact: true }).click();
+  const sharedReports = page.getByRole("region", { name: "Shared reports" });
+  await sharedReports.getByText("Select a report to preview", { exact: true }).waitFor();
+  await sharedReports.getByRole("searchbox", { name: "Find a report" }).fill("maintenance");
   await sharedReports.getByRole("button", { name: "Asset maintenance", exact: true }).click();
+  assert.equal(await nav.count(), 0);
   await sharedReports.getByLabel("Search report").fill("Browser serialized equipment");
   const maintenanceRows = sharedReports.getByRole("table", { name: "Asset maintenance" });
   await maintenanceRows.getByText("LFC-002", { exact: true }).waitFor();
@@ -220,9 +250,13 @@ test("the shared workspace supports organization and employee setup and enforces
   assert.equal((await download).suggestedFilename(), "xyric-maintenance.csv");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-  await sharedReports.getByRole("button", { name: "Back to workspace" }).click();
+  await sharedReports.getByRole("button", { name: "Back to report list" }).click();
+  const drawer = page.getByRole("dialog", { name: "Report types" });
+  await drawer.getByRole("searchbox", { name: "Find a report" }).waitFor();
+  await drawer.getByRole("button", { name: "Close dialog" }).click();
   await page.setViewportSize({ width: 1440, height: 920 });
 
+  await nav.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByText("Role permissions", { exact: true }).click();
   const permissions = page.getByRole("form", { name: "Role permissions" });
   await permissions.getByLabel("Configure role").selectOption("viewer");
@@ -235,6 +269,9 @@ test("the shared workspace supports organization and employee setup and enforces
   assert.equal(await phone.getByRole("button", { name: "Employees", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Handovers and returns", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Procurement", exact: true }).count(), 0);
+  await phone.getByRole("button", { name: "Open navigation" }).click();
+  await phone.getByRole("button", { name: "Settings", exact: true }).click();
+  assert.equal(await phone.getByText("Create user", { exact: true }).count(), 0);
   await phone.getByText("Organization setup", { exact: true }).click();
   await phone.getByText("Equipment room", { exact: true }).waitFor();
   assert.equal(await phone.getByRole("button", { name: "Add branch" }).count(), 0);

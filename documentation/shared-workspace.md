@@ -33,11 +33,11 @@ npm.cmd run account:create --workspace @xyric-sphere/api
 Remove-Item Env:XYRIC_ACCOUNT_PASSWORD
 ```
 
-Use the same operator command with another email and role to create more accounts. Existing installations and accounts stay in the organization named **Default Organization** until an administrator renames it.
+After provisioning the first administrator, use **Settings → Create user** to add accounts in that organization. Existing installations and accounts stay in the organization named **Default Organization** until an administrator renames it.
 
 - To provision an account in an existing organization, provide its UUID through `XYRIC_ACCOUNT_ORGANIZATION_ID`. Omit this setting to use Default Organization.
 - To provision a new organization, provide `XYRIC_NEW_ORGANIZATION_NAME` instead and set `XYRIC_ACCOUNT_ROLE` to `super_admin`. The organization, roles and first account commit together. The command reports the organization UUID.
-- Each account has one organization and a globally unique login email. Configure organization details, branches and locations in the web workspace. Account provisioning remains an operator command.
+- Each account has one organization and a globally unique login email. Configure organization details, branches and locations in the web workspace. The operator command provisions the first administrator and new organizations.
 
 4. In the API terminal, run `npm.cmd run dev:api`. In a second terminal, run `npm.cmd run dev:web`. Sign in at [the shared workspace](http://127.0.0.1:3100/shared-workspace).
 
@@ -70,8 +70,13 @@ Give the service identity permission to put, read, and clean up objects under th
 
 Upload metadata and audit events commit together. If PostgreSQL fails after an upload, the service checks for a committed reference before cleaning up the object. Configure an operator reconciliation procedure for objects left behind after a process or network failure. See [AWS S3 JavaScript SDK examples](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html) and the [OWASP upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
 
+## User accounts and master data
+
+Under **Settings**, open **Create user** and enter a display name, unique work email, role, and password of 15 to 128 characters. The account belongs to the signed-in administrator’s organization. Share its password privately. The administrator can edit another user’s role in the same list. Use **Master data** to open the relevant directory and **Organization setup** to manage branches and locations.
+
 ## Role and workflow boundaries
 
+- **Settings** groups user accounts, role permissions, organization setup, audit history, and links to categories, employees, departments, designations, inventory, and suppliers.
 - Super Administrators manage account roles and role permissions for their own organization. An administrator can ask a second administrator to change their role. Administrator permissions are fixed.
 - Inventory Manager starts with inventory reading, catalogue writing, stock posting, and attachment writing. HR Manager, HR Officer, Procurement Officer, Finance Manager, Department Manager, and Management Viewer start with inventory reading. Organizational management and audit access can be granted independently. Inventory writes require inventory reading.
 - Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Employee profiles can reference one office location. The current permissions apply at organization level.
@@ -90,7 +95,7 @@ Apply migration 0006 before starting the updated API against an existing shared 
 
 ## Handovers, returns, and clearance
 
-1. Open **Handovers and returns** and choose **New handover**. Pick an employee, record the posting date and expected return date, then add equipment lines. Select the exact asset for a serialized item or specify quantities for a pooled item. Users with stock posting permission can add consumables as one-way issues.
+1. Open **Assignments** and choose **New handover**. Pick an employee, record the posting date and expected return date, then add equipment lines. Select the exact asset for a serialized item or specify quantities for a pooled item. Users with stock posting permission can add consumables as one-way issues.
 2. Post the handover to save each line and its ledger entry together. The posted record has **Print handover** and **Print acknowledgment** actions. The acknowledgment checkbox records confirmation received by the operator. Signed paperwork can be saved as an attachment.
 3. Open **Returns**, choose a handover and select an outstanding line. Enter the actual quantity and condition. A good return restores availability. Damaged and under-repair units remain held and unavailable. Missing and lost units leave the held balance and remain visible as recorded exceptions.
 4. Open **Employee clearance** or use **View employee clearance** from the employee profile. The checklist shows outstanding equipment, recorded missing or lost outcomes, and the originating handovers. Employees with outstanding equipment must return it before their profiles can be archived.
@@ -124,7 +129,7 @@ Apply migration 0009. Inventory Managers can post lifecycle events and Finance M
 
 ## Shared reports
 
-Choose **Open shared reports** and pick a report from the secondary menu. Reports run on shared PostgreSQL records. Choose an as-of date for balances, valuation, allocation, or depreciation. Use a date range for transaction history. Filter by main category, subcategory, or text such as an item code, employee name, department, or serial number where displayed.
+Choose **Reports** in the sidebar and pick a report from the searchable secondary menu. The preview fills the workspace. **Back to report list** restores the menu. Reports run on shared PostgreSQL records. Choose an as-of date for balances, valuation, allocation, or depreciation. Use a date range for transaction history. Filter by main category, subcategory, or text such as an item code, employee name, department, or serial number where displayed.
 
 The inventory valuation uses the latest priced receipt through the cutoff and the configured item cost as a fallback. Held and available quantities are calculated from separate stock ledger effects. Category labels, item settings, and catalogue fallback prices reflect the current master data. Currency totals are shown separately. Assignment, clearance, and return reports require assignment read access.
 

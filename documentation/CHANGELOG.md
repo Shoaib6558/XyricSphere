@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Unified the prototype and shared workspace navigation. Added a searchable report sidebar, full-screen report previews, and Settings for creating users and managing master data.
+
 - Added a persistent local testing workspace with sign-in, private attachments, and a sample stock receipt.
 
 - Added a loopback-only private staging stack and an acceptance rehearsal through the real Nginx proxy.

@@ -19,8 +19,8 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "The employee service could not complete the request.";
 }
 
-export function EmployeeDirectory({ canManage, onExpired, onClearance }: { canManage: boolean; onExpired: () => void; onClearance?: (id: string) => void }) {
-  const [tab, setTab] = useState<Tab>("employees");
+export function EmployeeDirectory({ initialTab = "employees", canManage, onExpired, onClearance }: { initialTab?: Tab; canManage: boolean; onExpired: () => void; onClearance?: (id: string) => void }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [lookup, setLookup] = useState(emptyLookup);
   const [directory, setDirectory] = useState<Page<EmployeeRow>>();
   const [filters, setFilters] = useState(emptyFilters);

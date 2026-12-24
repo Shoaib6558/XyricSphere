@@ -18,12 +18,13 @@ const custodyLabels: Record<string, string> = { available: "Available", assigned
 const eventLabels: Record<string, string> = { "asset.registered": "Registered on receipt", "asset.updated": "Details updated", "asset.assigned": "Assigned to employee", "asset.returned.good": "Returned in good condition", "asset.returned.damaged": "Returned damaged", "asset.returned.under_repair": "Returned for repair", "asset.returned.missing": "Reported missing", "asset.returned.lost": "Reported lost" };
 type AssetPage = { rows: Asset[]; page: number; hasMore: boolean };
 
-export function AssetDirectory({ locations, refresh, editable, manageLifecycle, depreciation, photos, attachOnSave, onStockChanged, onAttachment, onExpired }: {
-  locations: InventoryLocation[]; refresh: number; editable: boolean; manageLifecycle: boolean; depreciation: boolean; photos: boolean;
+export function AssetDirectory({ maintenance, locations, refresh, editable, manageLifecycle, depreciation, photos, attachOnSave, onStockChanged, onAttachment, onExpired }: {
+  maintenance: boolean; locations: InventoryLocation[]; refresh: number; editable: boolean; manageLifecycle: boolean; depreciation: boolean; photos: boolean;
   attachOnSave: (record: AttachmentRecord, file: FormDataEntryValue | undefined) => Promise<void>; onStockChanged: () => void;
   onAttachment: (record: AttachmentRecord) => void; onExpired: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const [custody, setCustody] = useState("");
   const [location, setLocation] = useState("");
   const [page, setPage] = useState(1);
   const [results, setResults] = useState<AssetPage>();
@@ -36,6 +37,7 @@ export function AssetDirectory({ locations, refresh, editable, manageLifecycle, 
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ page: String(page), search });
+    if (custody) query.set("custody", custody);
     if (location) query.set("locationId", location);
     setLoading(true);
     setListError("");
@@ -48,7 +50,7 @@ export function AssetDirectory({ locations, refresh, editable, manageLifecycle, 
         setResults(undefined);
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, search, location, refresh, onExpired]);
+  }, [page, search, location, custody, refresh, onExpired]);
 
   async function open(id: string, changes?: object) {
     if (busy) return;
@@ -66,16 +68,21 @@ export function AssetDirectory({ locations, refresh, editable, manageLifecycle, 
   const rows = results?.rows ?? [];
   return <section id="shared-assets" className={card + " min-w-0 overflow-hidden"} aria-labelledby="asset-register-title">
     <h2 className="px-5 pt-5 text-lg font-extrabold" id="asset-register-title">Individual assets</h2>
+    {maintenance && <p className="px-5 pt-2 text-sm text-muted">Open an asset to report an issue, manage a repair, or record a lifecycle event.</p>}
     <FilterToolbar
       search={<SearchField label="Search individual assets" placeholder="Serial number, asset code, or item" value={search}
         onChange={(value) => { setPage(1); setSearch(value.slice(0, 120)); }} />}
       summary={loading ? "Loading assets…" : rows.length + (rows.length === 1 ? " asset on this page" : " assets on this page")}
-      onReset={search || location ? () => { setPage(1); setSearch(""); setLocation(""); } : undefined}
-      filters={<Field label="Filter asset location"><select className={fieldClass} value={location}
+      onReset={search || location || custody ? () => { setPage(1); setSearch(""); setLocation(""); setCustody(""); } : undefined}
+      filters={<><Field label="Custody"><select className={fieldClass} value={custody} onChange={(event) => { setPage(1); setCustody(event.target.value); }}>
+        <option value="">All statuses</option>
+        {Object.entries(custodyLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></Field>
+      <Field label="Filter asset location"><select className={fieldClass} value={location}
         onChange={(event) => { setPage(1); setLocation(event.target.value); }}>
         <option value="">All locations</option>
         {locations.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
-      </select></Field>}
+      </select></Field></>}
     />
     {listError && <p className="px-5 pb-4 text-sm text-danger" role="alert">{listError}</p>}
     {error && !details && <p className="px-5 pb-4 text-sm text-danger" role="alert">{error}</p>}
@@ -91,7 +98,7 @@ export function AssetDirectory({ locations, refresh, editable, manageLifecycle, 
           <td className="px-4 py-3">{asset.receiptReference}</td><td className="px-4 py-3">{asset.location || "—"}</td><td className="px-4 py-3"><Badge tone={asset.custody === "available" ? "green" : "neutral"}>{custodyLabels[asset.custody]}</Badge></td>
         </tr>)}</tbody>
       </table>
-    </div> : !loading && !listError && <Empty>{search || location ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}</Empty>}
+    </div> : !loading && !listError && <Empty>{search || location || custody ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}</Empty>}
     {(page > 1 || results?.hasMore) && <div className="flex items-center justify-end gap-2 border-t border-line p-4 text-sm">
       <button className={secondary} disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page}</span>

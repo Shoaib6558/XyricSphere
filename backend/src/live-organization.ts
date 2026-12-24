@@ -1,10 +1,15 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm";
-import { defaultRoles, permissions, schema, type Permission, type Role } from "@xyric-sphere/db";
+import { defaultRoles, permissions, roles, schema, type Permission, type Role } from "@xyric-sphere/db";
+import { createPasswordHash } from "./password.js";
 import { z } from "zod";
 import { accountView, Conflict, nextOrganizationCode, organizationWrite, recordOrganizationEvent, type Actor, type Database, type Transaction } from "./live-access.js";
 
 const { organizations, organizationRoles, branches, locations, accounts } = schema;
 const name = z.string().trim().min(1).max(100);
+export const newAccount = z.object({
+  displayName: name, email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(15).max(128), role: z.enum(roles),
+}).strict();
 export const namedRecord = z.object({ name }).strict();
 export const locationRecord = z.object({ name, branchId: z.uuid() }).strict();
 const inventoryWrites = ["catalogue.write", "stock.post", "attachment.write", "lifecycle.manage", "lifecycle.depreciation"] as const;
@@ -72,6 +77,16 @@ export function liveOrganization(db: Database) {
       await recordOrganizationEvent(tx, actor, record.id, id ? "location.updated" : "location.created");
       return record;
     }),
+    async createAccount(actor: Actor, { password, ...profile }: z.infer<typeof newAccount>) {
+      const passwordHash = await createPasswordHash(password);
+      return organizationWrite(db, actor, "access.manage", async (tx) => {
+        const [subject] = await tx.insert(accounts).values({ ...profile, organizationId: actor.organizationId, passwordHash })
+          .onConflictDoNothing({ target: accounts.email }).returning(accountView);
+        if (!subject) throw new Conflict("That email is unavailable. Use another work email.");
+        await recordOrganizationEvent(tx, actor, subject.id, "account.provisioned");
+        return subject;
+      });
+    },
     changeRole: (actor: Actor, subjectId: string, role: Role) => organizationWrite(db, actor, "access.manage", async (tx) => {
       if (actor.id === subjectId) throw new Conflict("Ask another administrator to update your own role.");
       const [subject] = await tx.update(accounts).set({ role })

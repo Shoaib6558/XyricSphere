@@ -22,12 +22,12 @@ const tabs = { requests: "Purchase requests", orders: "Purchase orders", supplie
 const requestStatus = { submitted: "Awaiting approval", approved: "Approved", rejected: "Rejected" };
 const orderStatus = { open: "Open", complete: "Fully received", closed: "Closed early" };
 
-export function Procurement({ manageable, approvable, receivable, photos, locations, onExpired, onAttachment, attachOnSave, onStockChanged }: {
-  manageable: boolean; approvable: boolean; receivable: boolean; photos: boolean; locations: InventoryLocation[];
+export function Procurement({ initialTab, manageable, approvable, receivable, photos, locations, onExpired, onAttachment, attachOnSave, onStockChanged }: {
+  initialTab?: Tab; manageable: boolean; approvable: boolean; receivable: boolean; photos: boolean; locations: InventoryLocation[];
   onExpired: () => void; onAttachment: (target: AttachmentRecord) => void; attachOnSave: (target: AttachmentRecord, file?: FormDataEntryValue) => Promise<void>;
   onStockChanged: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>(receivable && !manageable && !approvable ? "orders" : "requests");
+  const [tab, setTab] = useState<Tab>(initialTab ?? (receivable && !manageable && !approvable ? "orders" : "requests"));
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);

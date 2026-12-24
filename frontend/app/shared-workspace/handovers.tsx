@@ -12,13 +12,13 @@ import { useWorkflowData, WorkflowPicker, type Page } from "./workflow-fields";
 
 type Panel = "handovers" | "returns" | "clearance";
 
-export function Handovers({ editable, consumables, photos, initialEmployee, onExpired, onAttachment, attachOnSave, onStockChanged }: {
-  editable: boolean; consumables: boolean; photos: boolean; initialEmployee?: string;
+export function Handovers({ initialPanel = "handovers", editable, consumables, photos, initialEmployee, onExpired, onAttachment, attachOnSave, onStockChanged }: {
+  initialPanel?: Panel; editable: boolean; consumables: boolean; photos: boolean; initialEmployee?: string;
   onExpired: () => void; onAttachment: (record: AttachmentRecord) => void;
   attachOnSave: (record: AttachmentRecord, file?: FormDataEntryValue) => Promise<void>;
   onStockChanged: () => void;
 }) {
-  const [panel, setPanel] = useState<Panel>(initialEmployee ? "clearance" : "handovers");
+  const [panel, setPanel] = useState<Panel>(initialEmployee ? "clearance" : initialPanel);
   const [employee, setEmployee] = useState<EmployeeChoice>();
   const [employeeId, setEmployeeId] = useState(initialEmployee);
   const [search, setSearch] = useState("");

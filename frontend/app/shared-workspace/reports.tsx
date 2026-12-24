@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, ChartNoAxesColumnIncreasing, ChevronRight, PanelLeftOpen, X } from "lucide-react";
+import { SearchField } from "../prototype/filter-controls";
+import { matchesQuery } from "../prototype/search";
 import { dateKey } from "../prototype/model";
-import { Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { card, Dialog, Field, fieldClass, primary, secondary } from "../prototype/ui";
 import { moneyLabel } from "../prototype/valuation";
 import { printDocument } from "../prototype/workbooks";
 import { CategoryFields } from "../prototype/category-fields";
@@ -16,12 +19,13 @@ const label = (value: string | null) => value?.replaceAll("_", " ") ?? "";
 const cells = (row: Row) => [row.dated, row.code, row.item, row.party, label(row.state), row.quantity,
   row.amount !== null && row.currency ? moneyLabel(BigInt(row.amount), row.currency) : null, row.currency, row.detail];
 
-export function SharedReports({ categories, onClose, onExpired }: {
-  categories: InventoryCategory[]; onClose: () => void; onExpired: () => void;
+export function SharedReports({ categories, onPreview, onExpired }: {
+  categories: InventoryCategory[]; onPreview: (active: boolean) => void; onExpired: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [filter, setFilter] = useState("");
   const definitions = useWorkflowData<Definition[]>("/reports", onExpired);
-  const [active, setActive] = useState("inventory");
+  const [active, setActive] = useState("");
   const selected = definitions.data?.find((report) => report.key === active);
   const [page, setPage] = useState(1);
   const [main, setMain] = useState("");
@@ -42,9 +46,11 @@ export function SharedReports({ categories, onClose, onExpired }: {
   const report = useWorkflowData<Result>(path, onExpired);
 
   useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => { if (element?.open) element.close(); };
+    const viewport = window.matchMedia("(max-width: 1023px)");
+    const update = () => setCompact(viewport.matches);
+    update();
+    viewport.addEventListener("change", update);
+    return () => viewport.removeEventListener("change", update);
   }, []);
 
   function reset() {
@@ -72,22 +78,57 @@ export function SharedReports({ categories, onClose, onExpired }: {
     } finally { setExporting(false); }
   }
 
-  return <dialog ref={dialog} aria-labelledby="shared-report-heading" onCancel={(event) => { event.preventDefault(); onClose(); }}
-    className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-canvas text-ink backdrop:bg-navy/40">
-    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-6">
-      <button className={secondary} onClick={onClose}>Back to workspace</button>
-      <button className={secondary} aria-controls="shared-report-navigation" aria-expanded={menu} onClick={() => setMenu((open) => !open)}>Report menu</button>
-      <h2 id="shared-report-heading" className="ml-auto text-base font-bold sm:text-xl">Shared reports</h2>
-    </header>
-    <div className="flex min-h-0 flex-col lg:flex-row">
-      {menu && <nav id="shared-report-navigation" aria-label="Report types" className="grid content-start gap-1 border-b border-line bg-surface p-3 sm:grid-cols-2 lg:min-h-[calc(100dvh-4rem)] lg:w-64 lg:shrink-0 lg:grid-cols-1 lg:border-r lg:border-b-0">
-        {definitions.loading && <p role="status" className="px-3 text-sm text-muted">Loading reports…</p>}
-        {definitions.error && <p role="alert" className="px-3 text-sm text-danger">{definitions.error}</p>}
-        {definitions.data?.map((definition) => <button key={definition.key} aria-current={definition.key === active ? "page" : undefined}
-          className={"rounded-lg px-3 py-2 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand " + (definition.key === active ? "bg-tint text-brand" : "hover:bg-canvas")}
-          onClick={() => { setActive(definition.key); setPage(1); setMenu(false); setExportError(""); }}>{definition.label}</button>)}
-      </nav>}
-      <main className="min-w-0 flex-1 p-4 sm:p-6">
+  const groups = [
+    { label: "Inventory", keys: ["balances", "inventory", "available", "low", "damaged", "missing"] },
+    { label: "Valuation and quantities", keys: ["valuation", "value", "subcategoryValue", "quantity", "depreciation"] },
+    { label: "Employees and departments", keys: ["employee", "employeeValue", "department", "clearance"] },
+    { label: "Operations and history", keys: ["maintenance", "purchases", "consumption", "handovers"] },
+  ].map((group) => ({ ...group, items: group.keys.flatMap((key) =>
+    (definitions.data ?? []).filter((entry) => entry.key === key && matchesQuery(filter, entry.label, group.label)),
+  ) })).filter((group) => group.items.length);
+  const list = <nav aria-label="Report types" className="grid gap-4">
+    <SearchField label="Find a report" placeholder="Find a report" value={filter} onChange={setFilter} fullWidth />
+    {definitions.loading && <p role="status" className="text-sm text-muted">Loading reports…</p>}
+    {definitions.error && <p role="alert" className="text-sm text-danger">{definitions.error}</p>}
+    {definitions.data && !groups.length && <p className="text-sm text-muted">No reports match your search.</p>}
+    {groups.map((group) => <section key={group.label}>
+      <h3 className="border-t border-line px-2 pt-3 text-xs font-bold text-muted">{group.label}</h3>
+      <ul className="mt-1 grid gap-0.5">{group.items.map((entry) => <li key={entry.key}>
+        <button aria-current={entry.key === active ? "page" : undefined} className={"flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm leading-snug font-medium " +
+          (entry.key === active ? "bg-tint font-semibold text-brand" : "text-ink hover:bg-canvas")}
+          onClick={() => { setActive(entry.key); setPage(1); setMenu(false); setExportError(""); onPreview(true); window.scrollTo(0, 0); }}>
+          {entry.label}{entry.key === active && <ChevronRight className="size-3.5" />}
+        </button>
+      </li>)}</ul>
+    </section>)}
+  </nav>;
+
+  return <section aria-label="Shared reports" className={menu && !compact ? "grid lg:grid-cols-[16rem_minmax(0,1fr)]" : "min-w-0"}>
+    {menu && compact && <Dialog title="Report types" placement="left" onClose={() => setMenu(false)}>{list}</Dialog>}
+    {menu && !compact && <aside aria-label="Report sidebar" className="sticky top-[65px] hidden h-[calc(100dvh-65px)] self-start overflow-y-auto border-r border-line bg-surface lg:block">
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-4 py-3">
+        <h2 className="text-sm font-bold">Report types</h2>
+        <button onClick={() => setMenu(false)} aria-label="Close report list" className="rounded-md p-1.5 text-muted hover:bg-canvas"><X className="size-4" /></button>
+      </header>
+      <div className="px-2 py-4">{list}</div>
+    </aside>}
+    <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-7">
+      {selected ? <div className="mb-5 flex items-center justify-between gap-3">
+        <button className={secondary} onClick={() => { setActive(""); setMenu(true); onPreview(false); }}><ArrowLeft className="size-4" />Back to report list</button>
+        <strong className="text-sm text-muted">XyricSphere</strong>
+      </div> : <>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div><h1 className="text-[2rem] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">Reports</h1>
+            <p className="mt-1.5 text-sm font-medium text-muted">Choose a report to preview its data, apply filters, and export the results.</p></div>
+          <button className={secondary} onClick={() => setMenu(!menu)}><PanelLeftOpen className="size-4" />{menu ? "Hide report list" : "Show report list"}</button>
+        </div>
+        <div className={card + " grid min-h-64 place-items-center p-6 text-center"}>
+          <div><div className="mx-auto grid size-12 place-items-center rounded-xl bg-tint text-brand"><ChartNoAxesColumnIncreasing className="size-6" /></div>
+            <h2 className="mt-4 text-lg font-bold">Select a report to preview</h2>
+            <p className="mt-2 text-sm text-muted">Choose a report type from the report list.</p>
+          </div>
+        </div>
+      </>}
         {selected && <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{selected.label}</h3>
@@ -131,7 +172,6 @@ export function SharedReports({ categories, onClose, onExpired }: {
             </div>}
           </>}
         </>}
-      </main>
-    </div>
-  </dialog>;
+    </main>
+  </section>;
 }

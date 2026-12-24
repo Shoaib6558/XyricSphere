@@ -12,7 +12,7 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P5 Assignments and returns | APPROVED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
 | P6 Procurement and stock | APPROVED | Suppliers, purchase approvals and orders, partial goods receipts, early closure, low-stock filtering, and private evidence. |
 | P7 Maintenance and lifecycle | APPROVED | Serialized lifecycle events, maintenance and recovery, disposal, evidence, and receipt-based depreciation. |
-| P8 Reporting and analytics | APPROVED | Fifteen protected shared reports with date and category filters, CSV export, and print. |
+| P8 Reporting and analytics | APPROVED | Nineteen protected shared reports with date and category filters, CSV export, and print. |
 | P9 Testing and private deployment | TESTING | Loopback staging, application rollback, PostgreSQL restore, and paired private S3 recovery verified. Private staging acceptance and final release sign-off are pending. |
 
 Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLEMENTED`, `PARTIALLY IMPLEMENTED`, `TESTING`, `APPROVED`, `BLOCKED`.
@@ -96,7 +96,7 @@ The owner approved the completed development phases through P8 and continuation 
 ## Phases 7–9 verification
 
 - Lifecycle integration covers role and organization isolation, stock availability, immutable history, duplicate retries, maintenance costs, recovery, disposal, and private evidence through the storage fixture.
-- All 15 reports are exercised by the PostgreSQL-backed integration suite. Fixtures compare historical held and available stock, test assignment access, and match depreciation and export values. Chromium exercises the lifecycle workflow, report search, and export.
+- All 19 reports are exercised by the PostgreSQL-backed integration suite. Fixtures compare historical held and available stock, test assignment access, and match depreciation and export values. Chromium exercises the lifecycle workflow, report search, and export.
 - The release rehearsal verifies populated and fresh migrations, database backup and restore, HTTPS session behavior through a local reverse proxy, and browser smoke tests. The Docker image built successfully and a fresh Compose instance passed authenticated sign-in and reporting through its web proxy. The rendered proxy template also passed an Nginx configuration check with a temporary certificate. The private attachment rehearsal restored PostgreSQL metadata and file bytes into separate recovery targets using two HTTPS MinIO instances. The normal API served the recovered file only to an authorized account and rejected a same-size corrupted object. The [staging rehearsal](../scripts/verify-staging.ps1) verified real Nginx ingress, trusted TLS, secure sessions, stock posting and export, container recreation, rollback to a locally available previous release image, and reapplying the candidate against the same migrated database. Target-host acceptance requires the actual certificate, object storage, backup schedule, and operating ownership.
 - The [local testing workspace](DEPLOYMENT_GUIDE.md#local-shared-workspace-testing) passed sign-in, stock receipt, private image upload and retrieval, and reporting through the web proxy. After recreating the application and storage containers, Chromium opened the persisted item, rendered its image, displayed the inventory report, and signed out.
 

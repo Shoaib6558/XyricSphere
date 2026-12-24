@@ -38,6 +38,7 @@ These routes are enabled when database, Redis, session secret, and web origin ar
 | `GET /api/v1/live/movements` | Inventory read | List the latest 50 posted stock movements |
 | `POST /api/v1/live/movements` | Stock post | Post a receipt or consumable issue from `itemId`, `kind`, `quantity`, `postingDate`, `reference`, and a UUID `idempotencyKey` |
 | `GET /api/v1/live/accounts` | Administrator | List user accounts and roles |
+| `POST /api/v1/live/accounts` | Super Administrator | Create an organization-scoped account using displayName, email, password and role. The response excludes credentials. |
 | `PATCH /api/v1/live/accounts/:id/role` | Administrator | Update another account using `role` |
 | `GET /api/v1/live/audit` | Audit read | Read the latest 100 audit events |
 

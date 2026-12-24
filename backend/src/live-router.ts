@@ -21,7 +21,7 @@ import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
 import { employeeArchive, employeeHistoryQuery, employeeInput, employeeListQuery, employeeMasterKind, employeeUpdate, liveEmployees, masterUpdate } from "./live-employees.js";
 import { accountDirectory, Conflict, Forbidden, RecordUnavailable, sessionAccount, type Database, type SessionAccount } from "./live-access.js";
-import { liveOrganization, locationRecord, namedRecord, roleGrants } from "./live-organization.js";
+import { liveOrganization, locationRecord, namedRecord, newAccount, roleGrants } from "./live-organization.js";
 
 declare module "express-session" {
   interface SessionData { accountId?: string }
@@ -228,6 +228,11 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   router.get("/audit", allows("audit.read"), async (_request, response) => { response.json(await catalog(response).events()); });
   router.get("/accounts", isAdmin, async (_request, response) => {
     response.json(await organization.listAccounts(response.locals.account.organizationId));
+  });
+  router.post("/accounts", isAdmin, async (request, response) => {
+    const input = newAccount.safeParse(request.body);
+    if (!input.success) return problem(response, 400, "Enter a name, work email, role, and password of 15 to 128 characters.");
+    response.status(201).json(await organization.createAccount(response.locals.account, input.data));
   });
   router.patch("/accounts/:id/role", isAdmin, async (request, response) => {
     const id = z.uuid().safeParse(request.params.id);

@@ -4,12 +4,16 @@ import { Conflict, type Database } from "./live-access.js";
 import { availableDelta, heldDelta } from "./live-stock.js";
 
 export const reportDefinitions = {
+  balances: { label: "Stock balance report", snapshot: true },
   inventory: { label: "Complete inventory register", snapshot: true },
-  value: { label: "Inventory value by category", snapshot: true },
+  valuation: { label: "Inventory value and quantity", snapshot: true },
+  value: { label: "Value by main category", snapshot: true },
+  subcategoryValue: { label: "Value by subcategory", snapshot: true },
   available: { label: "Available stock", snapshot: true },
-  quantity: { label: "Inventory quantity by subcategory", snapshot: true },
+  quantity: { label: "Quantity by category and subcategory", snapshot: true },
   low: { label: "Low stock", snapshot: true },
   employee: { label: "Employee asset allocation", snapshot: true, assignment: true },
+  employeeValue: { label: "Employee inventory value", snapshot: true, assignment: true },
   department: { label: "Department asset allocation", snapshot: true, assignment: true },
   clearance: { label: "Employee clearance", snapshot: true, assignment: true },
   damaged: { label: "Damaged equipment", snapshot: false },
@@ -44,16 +48,22 @@ function projection(report: Report, org: string, query: Query, access: { procure
   const through = query.through;
   const from = query.from ?? "0001-01-01";
   switch (report) {
+    case "balances":
+    case "valuation":
     case "inventory":
     case "available":
     case "low":
       return sql`select ${through}::date as dated, c.code, c.name as item, c.path as party, c.kind::text as state,
-        b.available as quantity, b.held * b.unit_cost as amount, b.currency, concat('Held ', b.held, ' / Minimum ', c."minimumStock") as detail
+        ${report === "valuation" ? sql`b.held` : sql`b.available`} as quantity, b.held * b.unit_cost as amount, b.currency,
+        ${report === "balances" ? sql`concat('Received ', b.received, ' / Held ', b.held, ' / Unavailable ', b.held - b.available)` :
+          report === "valuation" ? sql`concat('Available ', b.available, ' / Unit price in minor units ', coalesce(b.unit_cost::text, 'Unpriced'))` :
+          sql`concat('Held ', b.held, ' / Minimum ', c."minimumStock")`} as detail
         from catalogue c join balances b on b.id = c.id
         where (c."archivedAt" is null or c."archivedAt"::date > ${through}::date)
         and (c."createdAt"::date <= ${through}::date or b.has_entries)
         ${report === "available" ? sql`and b.available > 0` : sql``}
         ${report === "low" ? sql`and c."minimumStock" > 0 and b.available <= c."minimumStock"` : sql``}`;
+    case "subcategoryValue":
     case "value":
     case "quantity":
       return sql`select ${through}::date as dated, null::text as code, ${report === "value" ? sql`c.main_name` : sql`c.path`} as item,
@@ -62,16 +72,19 @@ function projection(report: Report, org: string, query: Query, access: { procure
         from catalogue c join balances b on b.id = c.id
         where b.has_entries or c."createdAt"::date <= ${through}::date
         group by ${report === "value" ? sql`c.main_name` : sql`c.path`}, c.kind, b.currency`;
+    case "employeeValue":
     case "employee":
     case "department":
     case "clearance":
       return sql`select h."postingDate" as dated, h.code, l."itemName" as item,
         ${report === "department" ? sql`h."departmentName"` : sql`h."employeeName"`} as party,
         case when (l.quantity - rr.qty) > 0 then 'Outstanding' else 'Exception recorded' end as state,
-        (l.quantity - rr.qty) as quantity, null::numeric as amount, null::text as currency,
+        (l.quantity - rr.qty) as quantity,
+        ${report === "employeeValue" ? sql`(l.quantity - rr.qty) * b.unit_cost as amount, b.currency` : sql`null::numeric as amount, null::text as currency`},
         concat_ws(' · ', h."employeeCode", h."departmentName", a.code, 'Issued ' || l.quantity, rr.exceptions) as detail
         from asset_handovers h join asset_handover_lines l on l."organizationId" = h."organizationId" and l."handoverId" = h.id
         join catalogue c on c.id = l."itemId"
+        ${report === "employeeValue" ? sql`join balances b on b.id = c.id` : sql``}
         left join individual_assets a on a."organizationId" = h."organizationId" and a.id = l."assetId"
         left join lateral (select coalesce(sum(r.quantity),0) as qty,
           string_agg(r.condition::text || ' (' || r.quantity || ')', ', ' order by r."postingDate", r.id)
@@ -150,7 +163,7 @@ export async function sharedReport(db: Database, organizationId: string, report:
   const source = projection(report, organizationId, query, access);
   const terms = query.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const filters = terms.map((term) => sql`strpos(lower(concat_ws(' ', code, item, party, state, detail)), ${term}) > 0`);
-  const inventorySnapshot = ["inventory", "available", "low", "quantity", "value"].includes(report);
+  const inventorySnapshot = ["balances", "inventory", "available", "low", "quantity", "valuation", "value", "subcategoryValue", "employeeValue"].includes(report);
   const data = await db.execute<{ rows: ReportRow[]; count: number; totals: { currency: string; amount: string }[]; units: string }>(sql`
     with catalogue as (
       select i.*, concat_ws(' / ', parent.name, cat.name) as path, coalesce(parent.name, cat.name) as main_name
@@ -161,11 +174,12 @@ export async function sharedReport(db: Database, organizationId: string, report:
         ${query.sub ? sql`and cat.id = ${query.sub} and cat."parentId" is not null` : sql``}
     ),
     balances as (
-      ${inventorySnapshot ? sql`select c.id, totals.available, totals.held, totals.has_entries,
+      ${inventorySnapshot ? sql`select c.id, totals.available, totals.held, totals.received, totals.has_entries,
         coalesce(priced."unitCostMinor", c."unitCostMinor") as unit_cost, coalesce(priced.currency, c.currency) as currency
         from catalogue c
         left join lateral (
-          select coalesce(sum(${availableDelta}),0) as available, coalesce(sum(${heldDelta}),0) as held, count(*) > 0 as has_entries
+          select coalesce(sum(${availableDelta}),0) as available, coalesce(sum(${heldDelta}),0) as held,
+            coalesce(sum(quantity) filter (where kind = 'receipt'),0) as received, count(*) > 0 as has_entries
           from stock_movements where "organizationId" = c."organizationId" and "itemId" = c.id and "postingDate" <= ${query.through}::date
         ) totals on true
         left join lateral (
