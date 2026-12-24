@@ -106,7 +106,7 @@ export const accounts = pgTable("accounts", {
   foreignKey({ name: "accounts_role_scope_fk", columns: [table.organizationId, table.role], foreignColumns: [organizationRoles.organizationId, organizationRoles.key] }),
 ]);
 
-export const stockMovementKind = pgEnum("stock_movement_kind", ["receipt", "consumable_issue"]);
+export const stockMovementKind = pgEnum("stock_movement_kind", ["receipt", "consumable_issue", "asset_assignment", "return_good", "return_damaged", "return_repair", "return_missing", "return_lost"]);
 
 export const stockMovements = pgTable("stock_movements", {
   organizationId: organizationId(),
@@ -136,11 +136,14 @@ export const stockMovements = pgTable("stock_movements", {
   check("stock_movement_paired_unit_cost", sql.raw('("unitCostMinor" IS NULL AND currency IS NULL) OR (kind = \'receipt\' AND "unitCostMinor" IS NOT NULL AND "unitCostMinor" BETWEEN 0 AND 9999999999 AND currency IS NOT NULL AND currency ~ \'^[A-Z]{3}$\')')),
 ]);
 
+export const assetCustody = pgEnum("asset_custody", ["available", "assigned", "damaged", "under_repair", "missing", "lost"]);
+
 export const individualAssets = pgTable("individual_assets", {
   organizationId: organizationId(),
   id: uuid().defaultRandom().primaryKey(),
   code: text().notNull(),
   serialNumber: text().notNull(),
+  custody: assetCustody().notNull().default("available"),
   itemId: uuid().notNull(),
   receiptId: uuid().notNull(),
   locationId: uuid(),
@@ -151,6 +154,7 @@ export const individualAssets = pgTable("individual_assets", {
 }, (table) => [
   unique().on(table.organizationId, table.id),
   unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.id, table.itemId),
   uniqueIndex("individual_assets_serial_per_org").on(table.organizationId, sql`lower(${table.serialNumber})`),
   scopeReference("assets_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
   scopeReference("assets_location_scope_fk", table.organizationId, table.locationId, locations),
@@ -180,6 +184,8 @@ export const mediaAttachments = pgTable("media_attachments", {
   itemId: uuid(),
   movementId: uuid(),
   assetId: uuid(),
+  handoverId: uuid(),
+  returnId: uuid(),
   actorId: uuid().notNull(),
   objectKey: text().notNull().unique(),
   filename: text().notNull(),
@@ -192,11 +198,15 @@ export const mediaAttachments = pgTable("media_attachments", {
   scopeReference("media_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
   scopeReference("media_movement_scope_fk", table.organizationId, table.movementId, stockMovements),
   scopeReference("media_asset_scope_fk", table.organizationId, table.assetId, individualAssets),
+  scopeReference("media_handover_scope_fk", table.organizationId, table.handoverId, assetHandovers),
+  scopeReference("media_return_scope_fk", table.organizationId, table.returnId, assetReturns),
   scopeReference("media_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("media_attachments_item_idx").on(table.organizationId, table.itemId),
   index("media_attachments_movement_idx").on(table.organizationId, table.movementId),
   index("media_attachments_asset_idx").on(table.organizationId, table.assetId),
-  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId") = 1')),
+  index("media_attachments_handover_idx").on(table.organizationId, table.handoverId),
+  index("media_attachments_return_idx").on(table.organizationId, table.returnId),
+  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId", "handoverId", "returnId") = 1')),
   check("media_attachment_size", sql.raw("bytes BETWEEN 1 AND 5242880")),
 ]);
 
@@ -274,4 +284,92 @@ export const employeeHistory = pgTable("employee_history", {
   primaryKey({ columns: [table.organizationId, table.employeeId, table.revision] }),
   scopeReference("employee_history_employee_scope_fk", table.organizationId, table.employeeId, employees),
   scopeReference("employee_history_actor_scope_fk", table.organizationId, table.actorId, accounts),
+]);
+
+export const returnCondition = pgEnum("asset_return_condition", ["good", "damaged", "under_repair", "missing", "lost"]);
+export const handoverCondition = pgEnum("asset_handover_condition", ["good", "fair"]);
+
+export const assetHandovers = pgTable("asset_handovers", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  employeeId: uuid().notNull(),
+  employeeCode: text().notNull(),
+  employeeName: text().notNull(),
+  departmentName: text().notNull(),
+  designationName: text().notNull(),
+  actorId: uuid().notNull(),
+  postingDate: date().notNull(),
+  expectedReturnDate: date(),
+  acknowledged: boolean().notNull().default(false),
+  notes: text(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.idempotencyKey),
+  scopeReference("handovers_employee_scope_fk", table.organizationId, table.employeeId, employees),
+  scopeReference("handovers_actor_scope_fk", table.organizationId, table.actorId, accounts),
+  index("handovers_employee_idx").on(table.organizationId, table.employeeId, table.postingDate),
+  index("handovers_posting_idx").on(table.organizationId, table.postingDate, table.id),
+  check("handover_expected_return_date", sql`${table.expectedReturnDate} >= ${table.postingDate}`),
+]);
+
+export const assetHandoverLines = pgTable("asset_handover_lines", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  handoverId: uuid().notNull(),
+  position: integer().notNull(),
+  itemId: uuid().notNull(),
+  itemCode: text().notNull(),
+  itemName: text().notNull(),
+  assetId: uuid(),
+  movementId: uuid().notNull(),
+  quantity: integer().notNull(),
+  condition: handoverCondition().notNull(),
+  returnable: boolean().notNull(),
+  closedAt: timestamp({ withTimezone: true }),
+}, (table) => [
+  unique().on(table.organizationId, table.id, table.itemId),
+  unique().on(table.organizationId, table.handoverId, table.position),
+  unique().on(table.organizationId, table.movementId),
+  scopeReference("handover_lines_handover_scope_fk", table.organizationId, table.handoverId, assetHandovers),
+  foreignKey({ name: "handover_lines_asset_scope_fk", columns: [table.organizationId, table.assetId, table.itemId],
+    foreignColumns: [individualAssets.organizationId, individualAssets.id, individualAssets.itemId] }),
+  foreignKey({ name: "handover_lines_movement_scope_fk", columns: [table.organizationId, table.movementId, table.itemId],
+    foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
+  uniqueIndex("handover_open_serialized_asset").on(table.organizationId, table.assetId)
+    .where(sql`${table.assetId} is not null and ${table.closedAt} is null`),
+  check("handover_line_quantity", sql`${table.quantity} > 0 and (${table.assetId} is null or (${table.quantity} = 1 and ${table.returnable}))`),
+]);
+
+export const assetReturns = pgTable("asset_returns", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  lineId: uuid().notNull(),
+  itemId: uuid().notNull(),
+  movementId: uuid().notNull(),
+  actorId: uuid().notNull(),
+  postingDate: date().notNull(),
+  quantity: integer().notNull(),
+  condition: returnCondition().notNull(),
+  notes: text(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.idempotencyKey),
+  unique().on(table.organizationId, table.movementId),
+  foreignKey({ name: "returns_line_scope_fk", columns: [table.organizationId, table.lineId, table.itemId],
+    foreignColumns: [assetHandoverLines.organizationId, assetHandoverLines.id, assetHandoverLines.itemId] }),
+  foreignKey({ name: "returns_movement_scope_fk", columns: [table.organizationId, table.movementId, table.itemId],
+    foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
+  scopeReference("returns_actor_scope_fk", table.organizationId, table.actorId, accounts),
+  index("returns_line_idx").on(table.organizationId, table.lineId, table.postingDate),
+  check("return_positive_quantity", sql`${table.quantity} > 0`),
 ]);

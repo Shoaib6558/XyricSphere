@@ -88,6 +88,21 @@ Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include 
 
 The profile accepts `name`, `departmentId`, `designationId`, ISO `joiningDate`, and `status`. Status values are `active`, `on_leave`, `resigned`, and `terminated`. `locationId`, `email` and `phone` are optional. Master kinds are `departments` and `designations`. Employee references and work email uniqueness are scoped to the signed-in organization. Edits and archival with a stale revision return HTTP 409. Profile contacts are omitted from directory rows, audit entries and revision snapshots.
 
+### Handovers, returns, and employee clearance
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/live/handovers/employees` | Assignment read | Search employee names and codes through bounded pages with basic directory fields. |
+| `GET /api/v1/live/handovers` | Assignment read | List handovers by `search`, `employeeId`, `open=true`, or `page`. |
+| `GET /api/v1/live/handovers/:id` | Assignment read | Read one handover, line quantities, returns, and acknowledgment. |
+| `POST /api/v1/live/handovers` | Assignment manage | Post one handover with up to 24 lines and an `idempotencyKey`. |
+| `POST /api/v1/live/returns` | Assignment manage | Return part or all of one handover line using an `idempotencyKey`. |
+| `GET /api/v1/live/clearance/:employeeId` | Assignment read | Read outstanding equipment and recorded missing or lost outcomes. |
+
+A handover accepts `employeeId`, `postingDate`, optional `expectedReturnDate`, `acknowledged`, `notes`, and `lines` containing `itemId`, optional `assetId`, `quantity`, and `condition`. Serialized lines require an asset ID and quantity one. Consumable lines require stock posting permission. A return accepts `lineId`, `postingDate`, `quantity`, `condition`, and optional `notes`. Conditions are `good`, `damaged`, `under_repair`, `missing`, and `lost`. Exact retries return HTTP 200 and the existing record. A new post returns HTTP 201. Conflicting retries, duplicate custody, historically insufficient stock, and excessive returns return HTTP 409.
+
+Files on `handover` and `return` records require assignment permissions. Inventory file reads use inventory permissions. Evidence for a handover or return belongs on that record, where the assignment access policy applies.
+
 ### Private record attachments
 
-With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, or `asset`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, `asset`, `handover`, or `return`. Accounts with attachment write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with inventory read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.

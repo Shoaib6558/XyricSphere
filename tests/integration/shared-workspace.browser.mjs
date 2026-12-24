@@ -124,6 +124,37 @@ test("the shared workspace supports organization and employee setup and enforces
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.setViewportSize({ width: 1440, height: 920 });
 
+  await page.getByRole("button", { name: "Handovers and returns", exact: true }).click();
+  const workflow = page.getByRole("region", { name: "Equipment handovers" });
+  await workflow.getByRole("button", { name: "New handover", exact: true }).click();
+  const handoverForm = page.getByRole("form", { name: "Post employee handover" });
+  await handoverForm.getByLabel("Employee for handover", { exact: true }).selectOption({ label: "EMP-001 · Taylor Browser Employee" });
+  await handoverForm.getByLabel("Item for line 1", { exact: true }).selectOption({ label: "ITM-001 · Browser serialized equipment" });
+  await handoverForm.getByLabel("Asset for line 1", { exact: true }).selectOption({ label: "AST-001 · BROWSER-SERIAL-A" });
+  await handoverForm.getByLabel("Employee acknowledgment recorded").check();
+  await handoverForm.getByRole("button", { name: "Post handover", exact: true }).click();
+  const handover = page.getByRole("dialog", { name: "HND-001" });
+  await handover.getByRole("button", { name: "Print acknowledgment" }).waitFor();
+  await handover.getByText("1 issued · 1 outstanding", { exact: true }).waitFor();
+  await handover.getByRole("button", { name: "Close dialog" }).click();
+
+  await workflow.getByRole("button", { name: "Employee clearance", exact: true }).click();
+  await workflow.getByLabel("Employee for clearance", { exact: true }).selectOption({ label: "EMP-001 · Taylor Browser Employee" });
+  await workflow.getByRole("table", { name: "Outstanding equipment" }).getByText("AST-001", { exact: true }).waitFor();
+  await workflow.getByRole("button", { name: "Returns", exact: true }).click();
+  await workflow.getByRole("button", { name: "HND-001", exact: true }).click();
+  const returning = handover.getByRole("form", { name: "Post equipment return" });
+  await returning.getByLabel("Return condition").selectOption("damaged");
+  await returning.getByRole("button", { name: "Post return", exact: true }).click();
+  await handover.getByText("RTN-001", { exact: true }).waitFor();
+  await handover.getByRole("region", { name: "Return history" }).getByText("Damaged", { exact: true }).waitFor();
+  await handover.getByRole("button", { name: "Close dialog" }).click();
+  await workflow.getByRole("button", { name: "Employee clearance", exact: true }).click();
+  await workflow.getByText("No outstanding equipment.", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.setViewportSize({ width: 1440, height: 920 });
+
   await page.getByText("Role permissions", { exact: true }).click();
   const permissions = page.getByRole("form", { name: "Role permissions" });
   await permissions.getByLabel("Configure role").selectOption("viewer");
@@ -134,6 +165,7 @@ test("the shared workspace supports organization and employee setup and enforces
   const phone = await signIn(viewer, { width: 390, height: 844 });
   assert.equal(await phone.getByRole("heading", { name: "Catalogue", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Employees", exact: true }).count(), 0);
+  assert.equal(await phone.getByRole("button", { name: "Handovers and returns", exact: true }).count(), 0);
   await phone.getByText("Organization setup", { exact: true }).click();
   await phone.getByText("Equipment room", { exact: true }).waitFor();
   assert.equal(await phone.getByRole("button", { name: "Add branch" }).count(), 0);

@@ -83,6 +83,8 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
     [pooledItem, defaultOrganizationId, oldCategory]);
   await pool.query("insert into stock_movements (\"organizationId\",\"idempotencyKey\",\"itemId\",kind,quantity,\"postingDate\",reference,\"actorId\") values ($1,$2,$3,'receipt',2,'2026-01-01','Legacy pooled receipt',$4)",
     [defaultOrganizationId, randomUUID(), pooledItem, admin]);
+  await migrateThrough(db, 7);
+  await pool.query("update organization_roles set permissions = array['inventory.read'] where \"organizationId\" = $1 and key = 'hr_manager'", [defaultOrganizationId]);
   await migrate(db, { migrationsFolder });
   await migrate(db, { migrationsFolder });
 
@@ -94,7 +96,8 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   const backfilled = await pool.query("select key, permissions from organization_roles where \"organizationId\" = $1", [defaultOrganizationId]);
   assert.deepEqual(Object.fromEntries(backfilled.rows.map((role) => [role.key, role.permissions])),
     Object.fromEntries(Object.entries(defaultRoles).map(([key, role]) => [key, key === "hr_officer"
-      ? ["inventory.read", "audit.read", "employee.read", "employee.manage"] : role.permissions])));
+      ? ["inventory.read", "audit.read", "employee.read", "employee.manage", "assignment.read", "assignment.manage"]
+      : key === "hr_manager" ? ["inventory.read"] : role.permissions])));
 
   const newEmail = "admin@second.example.test";
   execFileSync(process.execPath, ["backend/dist/provision-account.js"], {
@@ -368,6 +371,136 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
       assert.equal((await list(first, "/attachments/" + target))[0].id, id);
       await request(second, "/attachment-file/" + id, 404);
       assert.deepEqual(Buffer.from(await (await request(first, "/attachment-file/" + id)).arrayBuffer()), png);
+    }
+  });
+
+
+
+  await context.test("atomic handovers, partial returns and clearance preserve custody, value and evidence", async () => {
+    await send("/handovers", 401);
+    await request(readOnly, "/handovers", 403);
+    await change(first, "/roles/viewer/permissions", 400, { permissions: ["assignment.manage"] });
+    await change(first, "/roles/viewer/permissions", 200, { permissions: ["assignment.read"] });
+
+    const department = await create(first, "/employee-masters/departments", { name: "Handover Test Department" });
+    const designation = await create(first, "/employee-masters/designations", { name: "Handover Test Designation" });
+    const employeeInput = { name: "Handover Recipient", departmentId: department.id, designationId: designation.id, joiningDate: "2026-01-01", status: "active" };
+    const employee = await create(first, "/employees", employeeInput);
+    const other = await create(first, "/employees", { ...employeeInput, name: "Another Handover Recipient" });
+    const choices = await list(readOnly, "/handovers/employees?search=Handover");
+    assert.ok(choices.rows.some((row) => row.id === employee.id && !("email" in row)));
+    const category = await create(first, "/categories", { name: "Handover fixture category" });
+    const pooled = await create(first, "/items", { categoryId: category.id, name: "Pooled test equipment", kind: "fixed_asset", unitCostMinor: 100, currency: "PKR" });
+    const serial = await create(first, "/items", { categoryId: category.id, name: "Serialized test equipment", kind: "fixed_asset", serialized: true });
+    const supply = await create(first, "/items", { categoryId: category.id, name: "Handover supplies", kind: "consumable" });
+    const receive = (itemId, quantity, serialNumbers) => create(first, "/movements", {
+      idempotencyKey: randomUUID(), itemId, kind: "receipt", quantity, postingDate: "2026-02-02", reference: "Handover test receipt", serialNumbers,
+    });
+    await receive(pooled.id, 4);
+    await receive(serial.id, 3, ["P5-GOOD", "P5-DAMAGED", "P5-RACE"]);
+    await receive(supply.id, 5);
+    const registered = (await list(first, "/assets?itemId=" + serial.id)).rows;
+    const good = registered.find((asset) => asset.serialNumber === "P5-GOOD");
+    const damaged = registered.find((asset) => asset.serialNumber === "P5-DAMAGED");
+    const race = registered.find((asset) => asset.serialNumber === "P5-RACE");
+    const draft = {
+      employeeId: employee.id, postingDate: "2026-02-03", expectedReturnDate: "2026-02-15", idempotencyKey: randomUUID(), acknowledged: true,
+      lines: [{ itemId: pooled.id, quantity: 3 }, { itemId: serial.id, assetId: good.id, quantity: 1 },
+        { itemId: serial.id, assetId: damaged.id, quantity: 1 }, { itemId: supply.id, quantity: 2 }],
+    };
+    await create(readOnly, "/handovers", draft, 403);
+    await create(second, "/handovers", draft, 409);
+    await create(first, "/handovers", { ...draft, expectedReturnDate: "2026-02-01" }, 400);
+    await create(first, "/handovers", { ...draft, postingDate: "2026-02-01" }, 409);
+    await create(first, "/handovers", { ...draft, lines: [...draft.lines, { itemId: pooled.id, quantity: 2 }] }, 409);
+    assert.equal((await list(first, "/items/" + pooled.id)).available, 4);
+    assert.equal((await list(first, "/handovers?employeeId=" + employee.id)).rows.length, 0);
+    const posted = await create(first, "/handovers", draft);
+    assert.equal(posted.code, "HND-001");
+    assert.equal((await create(first, "/handovers", draft, 200)).id, posted.id);
+    await create(first, "/handovers", { ...draft, notes: "Changed retry" }, 409);
+    const handoverPath = "/handovers/" + posted.id;
+    const detail = await list(readOnly, handoverPath);
+    const open = await list(readOnly, "/handovers?open=true");
+    assert.ok(open.rows.some((record) => record.id === posted.id && record.open));
+    assert.equal(detail.lines.length, 4);
+    assert.equal(detail.acknowledged, true);
+    assert.deepEqual(detail.lines.map((line) => line.outstanding), [3, 1, 1, 0]);
+    assert.equal((await list(first, "/items/" + pooled.id)).held, 4);
+    assert.equal((await list(first, "/items/" + pooled.id)).available, 1);
+    const pricedValue = async () => (await list(first, "/valuation")).find((row) => row.categoryId === category.id && row.currency === "PKR")?.valueMinor;
+    assert.equal(await pricedValue(), "400");
+    assert.equal((await list(first, "/items/" + supply.id)).held, 3);
+    assert.equal((await list(first, "/assets/" + good.id)).custody, "assigned");
+    await request(second, handoverPath, 404);
+    await request(second, "/clearance/" + employee.id, 404);
+    await change(first, "/employees/" + employee.id + "/archive", 409, { revision: employee.revision, archived: true });
+    await change(first, "/items/" + pooled.id + "/archive", 409, { revision: pooled.revision, archived: true });
+    await create(first, "/movements", { itemId: pooled.id, idempotencyKey: randomUUID(), kind: "asset_assignment", quantity: 1,
+      postingDate: "2026-02-03", reference: "Direct ledger mutation" }, 400);
+    await assert.rejects(pool.query("delete from asset_handovers where id = $1", [posted.id]), /append-only/);
+
+    const raceResponses = await Promise.all([employee.id, other.id].map((employeeId) => fetch(origin + "/api/v1/live/handovers", {
+      method: "POST", headers: { origin, cookie: first.cookie, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ employeeId, postingDate: "2026-02-03", idempotencyKey: randomUUID(), lines: [{ itemId: serial.id, assetId: race.id, quantity: 1 }] }),
+    })));
+    assert.deepEqual(raceResponses.map((response) => response.status).sort(), [201, 409]);
+    const raceRecord = await raceResponses.find((response) => response.status === 201).json();
+    const raceDetail = await list(first, "/handovers/" + raceRecord.id);
+    await create(first, "/returns", { lineId: raceDetail.lines[0].id, quantity: 1, condition: "good", postingDate: "2026-02-04", idempotencyKey: randomUUID() });
+
+    const base = { lineId: detail.lines[0].id, quantity: 1, postingDate: "2026-02-05", idempotencyKey: randomUUID(), condition: "good" };
+    await create(first, "/returns", { ...base, postingDate: "2026-02-01" }, 409);
+    await create(first, "/returns", { ...base, quantity: 4 }, 409);
+    await create(second, "/returns", base, 404);
+    const partial = await create(first, "/returns", base);
+    assert.equal(partial.code, "RTN-002");
+    assert.equal((await create(first, "/returns", base, 200)).id, partial.id);
+    assert.equal((await list(first, "/items/" + pooled.id)).available, 2);
+    assert.equal((await list(first, handoverPath)).lines[0].outstanding, 2);
+    const returnsRace = await Promise.all(["damaged", "missing"].map((condition) => fetch(origin + "/api/v1/live/returns", {
+      method: "POST", headers: { origin, cookie: first.cookie, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ ...base, quantity: 2, condition, idempotencyKey: randomUUID() }),
+    })));
+    assert.deepEqual(returnsRace.map((response) => response.status).sort(), [201, 409]);
+    const pooledReturn = (await list(first, handoverPath)).returns.find((entry) => entry.quantity === 2);
+    const pooledAfter = await list(first, "/items/" + pooled.id);
+    assert.equal(pooledAfter.available, 2);
+    assert.equal(pooledAfter.held, pooledReturn.condition === "missing" ? 2 : 4);
+    assert.equal(await pricedValue(), pooledReturn.condition === "missing" ? "200" : "400");
+
+    await change(first, "/employees/" + employee.id, 200, { ...employeeInput, status: "resigned", revision: employee.revision });
+    await create(first, "/handovers", { ...draft, idempotencyKey: randomUUID(), lines: [{ itemId: pooled.id, quantity: 1 }] }, 409);
+    await create(first, "/returns", { ...base, lineId: detail.lines[1].id, quantity: 1, idempotencyKey: randomUUID() });
+    await create(first, "/returns", { ...base, lineId: detail.lines[2].id, condition: "damaged", quantity: 1, idempotencyKey: randomUUID() });
+    await create(first, "/returns", { ...base, lineId: detail.lines[3].id, quantity: 1, idempotencyKey: randomUUID() }, 409);
+    assert.equal((await list(first, "/assets/" + good.id)).custody, "available");
+    assert.equal((await list(first, "/assets/" + damaged.id)).custody, "damaged");
+    const allocation = { employeeId: other.id, postingDate: "2026-02-04", idempotencyKey: randomUUID(), lines: [{ itemId: serial.id, assetId: good.id, quantity: 1 }] };
+    await create(first, "/handovers", allocation, 409);
+    await create(first, "/handovers", { ...allocation, postingDate: "2026-02-06", lines: [{ itemId: serial.id, assetId: damaged.id, quantity: 1 }] }, 409);
+    const reassigned = await create(first, "/handovers", { ...allocation, postingDate: "2026-02-06" });
+    const secondDetail = await list(first, "/handovers/" + reassigned.id);
+    await create(first, "/returns", { ...base, lineId: secondDetail.lines[0].id, postingDate: "2026-02-07", condition: "lost", quantity: 1, idempotencyKey: randomUUID() });
+    assert.equal((await list(first, "/assets/" + good.id)).custody, "lost");
+    assert.equal((await list(first, "/items/" + serial.id)).held, 2);
+    assert.equal((await list(first, "/clearance/" + other.id)).exceptions[0].condition, "lost");
+    assert.equal((await list(readOnly, "/clearance/" + employee.id)).outstanding.length, 0);
+    await change(first, "/employees/" + employee.id + "/archive", 200, { revision: employee.revision + 1, archived: true });
+
+    const internalMovement = (await pool.query("select \"movementId\" from asset_handover_lines where id = $1", [detail.lines[0].id])).rows[0].movementId;
+    await send("/attachments/movement/" + internalMovement, 409, { method: "POST", cookie: first.cookie,
+      headers: { "Content-Type": "image/png", "X-Attachment-Id": randomUUID(), "X-Filename": "misplaced.png" }, body: png });
+    for (const target of ["handover/" + posted.id, "return/" + partial.id]) {
+      const id = randomUUID();
+      await send("/attachments/" + target, 201, { method: "POST", cookie: first.cookie,
+        headers: { "Content-Type": "image/png", "X-Attachment-Id": id, "X-Filename": "handover.png" }, body: png });
+      assert.equal((await list(readOnly, "/attachments/" + target))[0].id, id);
+      assert.deepEqual(Buffer.from(await (await request(readOnly, "/attachment-file/" + id)).arrayBuffer()), png);
+      await request(second, "/attachment-file/" + id, 404);
+      await change(first, "/roles/viewer/permissions", 200, { permissions: ["inventory.read"] });
+      await request(readOnly, "/attachment-file/" + id, 404);
+      await change(first, "/roles/viewer/permissions", 200, { permissions: ["assignment.read"] });
     }
   });
 

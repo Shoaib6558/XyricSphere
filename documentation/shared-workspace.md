@@ -1,6 +1,6 @@
 # Shared workspace
 
-The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue editing, serialized assets, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
+The shared workspace is a PostgreSQL-backed slice of XyricSphere. It supports sign-in, main categories and subcategories, inventory catalogue editing, serialized assets, employee handovers and returns, stock receipts, consumable issues, valuation, organization, branch and location setup, the employee directory, configurable role permissions, and server audit history. Open **Shared workspace** from the demo or visit `/shared-workspace`.
 
 The demo at `/` keeps its workflow and photos in IndexedDB. Demo records are separate from shared records.
 
@@ -77,7 +77,7 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 - Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Employee profiles can reference one office location. The current permissions apply at organization level.
 - The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
-- Shared asset assignments, returns, clearance, maintenance, and private attachments on those future records remain pending. The demo supports those workflows with browser-local data.
+- Maintenance, loss resolution, and depreciation workflows remain on the roadmap.
 
 ## Inventory and individual assets
 
@@ -88,6 +88,17 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 - An asset keeps the receipt location, or inherits the catalogue item's default location when the receipt omits a location. Item availability and valuation still come from the stock ledger. The asset register identifies the units without adding to stock a second time.
 
 Apply migration 0006 before starting the updated API against an existing shared database.
+
+## Handovers, returns, and clearance
+
+1. Open **Handovers and returns** and choose **New handover**. Pick an employee, record the posting date and expected return date, then add equipment lines. Select the exact asset for a serialized item or specify quantities for a pooled item. Users with stock posting permission can add consumables as one-way issues.
+2. Post the handover to save each line and its ledger entry together. The posted record has **Print handover** and **Print acknowledgment** actions. The acknowledgment checkbox records confirmation received by the operator. Signed paperwork can be saved as an attachment.
+3. Open **Returns**, choose a handover and select an outstanding line. Enter the actual quantity and condition. A good return restores availability. Damaged and under-repair units remain held and unavailable. Missing and lost units leave the held balance and remain visible as recorded exceptions.
+4. Open **Employee clearance** or use **View employee clearance** from the employee profile. The checklist shows outstanding equipment, recorded missing or lost outcomes, and the originating handovers. Employees with outstanding equipment must return it before their profiles can be archived.
+
+When private object storage is configured, both posting forms accept a photo or PDF. Open **Handover attachments** or **Return attachments** to add evidence later. This evidence belongs to the handover or return. The stock movement stores the inventory effect.
+
+Apply migration 0007 before starting the updated API against an existing shared database. HR Managers, HR Officers, and Inventory Managers receive handover permissions by default. The migration preserves existing restrictions on employee or stock access. Administration can configure assignment read and manage grants. Managing handovers requires assignment read and inventory read. Issuing consumables in a handover also requires stock posting permission.
 
 ## Employee directory
 

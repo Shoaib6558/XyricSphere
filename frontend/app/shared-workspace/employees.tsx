@@ -19,7 +19,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "The employee service could not complete the request.";
 }
 
-export function EmployeeDirectory({ canManage, onExpired }: { canManage: boolean; onExpired: () => void }) {
+export function EmployeeDirectory({ canManage, onExpired, onClearance }: { canManage: boolean; onExpired: () => void; onClearance?: (id: string) => void }) {
   const [tab, setTab] = useState<Tab>("employees");
   const [lookup, setLookup] = useState(emptyLookup);
   const [directory, setDirectory] = useState<Page<EmployeeRow>>();
@@ -200,6 +200,7 @@ export function EmployeeDirectory({ canManage, onExpired }: { canManage: boolean
               cancel={() => { setActionError(""); setProfile(current ? { mode: "view", record: current } : undefined); }} />
           : <div className="grid gap-4">
             <EmployeeProfileSummary profile={profile.record} />
+            {onClearance && <div><button type="button" className={secondary} onClick={() => onClearance(profile.record.id)}>View employee clearance</button></div>}
             {canManage && <div className="flex flex-wrap gap-2">
               {!profile.record.archivedAt && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setActionError(""); setNotice(""); setProfile({ mode: "edit", record: profile.record }); }}>Edit employee</button>}

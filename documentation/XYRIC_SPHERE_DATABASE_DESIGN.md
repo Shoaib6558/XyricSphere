@@ -2,7 +2,7 @@
 
 ## Current schema
 
-The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Fifteen tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history. Migration 0006 added individual assets linked to scoped receipt and item records.
+The source of truth is [schema.ts](../database/src/schema.ts) and [Drizzle migrations](../database/migrations). Eighteen tables serve the shared workspace. Migration 0004 created the organization, branch, location, and role tables and assigned existing records to Default Organization without rewriting ledger or audit records. Migration 0005 added departments, designations, employees and append-only employee history. Migration 0006 added individual assets linked to scoped receipt and item records. Migration 0007 added handovers, handover lines, returns, and serialized custody states.
 
 ```mermaid
 erDiagram
@@ -12,6 +12,12 @@ erDiagram
   INVENTORY_ITEMS ||--o{ INDIVIDUAL_ASSETS : identifies
   STOCK_MOVEMENTS ||--o{ INDIVIDUAL_ASSETS : registers
   INDIVIDUAL_ASSETS o|--o{ MEDIA_ATTACHMENTS : owns
+  EMPLOYEES ||--o{ ASSET_HANDOVERS : receives
+  ASSET_HANDOVERS ||--|{ ASSET_HANDOVER_LINES : contains
+  INDIVIDUAL_ASSETS o|--o{ ASSET_HANDOVER_LINES : assigns
+  ASSET_HANDOVER_LINES ||--o{ ASSET_RETURNS : receives
+  STOCK_MOVEMENTS ||--o| ASSET_HANDOVER_LINES : posts
+  STOCK_MOVEMENTS ||--o| ASSET_RETURNS : posts
   ACCOUNTS ||--o{ STOCK_MOVEMENTS : posts
   ACCOUNTS ||--o{ AUDIT_EVENTS : acts
   ACCOUNTS ||--o{ MEDIA_ATTACHMENTS : uploads
@@ -19,9 +25,11 @@ erDiagram
   STOCK_MOVEMENTS o|--o{ MEDIA_ATTACHMENTS : owns
 ```
 
-Each attachment references exactly one item, stock movement, or serialized asset. Asset codes and serial numbers are unique within an organization. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
+Each attachment references exactly one item, stock movement, serialized asset, handover, or return. Asset codes and serial numbers are unique within an organization. The stock ledger has positive quantities, an organization-scoped idempotency key, item and actor references, and a posting date. Receipts and issues use direction from their movement kind. Item codes are unique within an organization and account emails are unique across the installation. Category names are unique within their scoped parent, with a separate unique rule for main categories. Organization-aware foreign keys constrain category parents, inventory items, item and actor references for stock movements, media parents, audit actors, and account roles.
 
 Employee edits use a revision check and write employment history and the audit event in the same transaction. Scoped foreign keys preserve employee relationships. Archived master records and profiles retain their codes and relationships. Profile revisions capture the historical labels for the department, designation and location, plus employment status and joining date.
+
+A scoped partial unique index permits one open assignment per serialized asset. Posting locks catalogue rows in order and commits all ledger entries, custody changes, and audit events together. Handovers and returns preserve history. Only the closing timestamp of an open handover line can change. The available balance and total held stock use separate ledger projections.
 
 ## Target ERD
 

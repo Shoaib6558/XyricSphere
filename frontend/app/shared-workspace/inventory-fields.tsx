@@ -14,7 +14,7 @@ export type CatalogueItem = {
 };
 export type ItemDetail = CatalogueItem & {
   description: string | null; sku: string | null; brand: string | null; model: string | null; unit: string | null;
-  locationId: string | null; location: string | null; revision: number; hasMovements: boolean;
+  locationId: string | null; location: string | null; held: number; revision: number; hasMovements: boolean;
 };
 
 export function unitCost(price: FormDataEntryValue | undefined, currency: FormDataEntryValue | undefined) {

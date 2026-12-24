@@ -3,6 +3,7 @@ import { schema } from "@xyric-sphere/db";
 import { z } from "zod";
 import { Conflict, nextOrganizationCode, organizationWrite, recordOrganizationEvent, RecordUnavailable, type Actor, type Database, type Transaction } from "./live-access.js";
 import { namedRecord } from "./live-organization.js";
+import { hasOutstandingEquipment } from "./live-handovers.js";
 
 const { departments, designations, employees, employeeHistory, locations, branches, accounts } = schema;
 const masters = {
@@ -175,6 +176,9 @@ export function liveEmployees(db: Database) {
       organizationWrite(db, actor, "employee.manage", async (tx) => {
         const current = await currentEmployee(tx, actor, id, input.revision);
         if (input.archived === Boolean(current.archivedAt)) throw new Conflict(input.archived ? "This employee is already archived." : "This employee is already in the directory.");
+        if (input.archived && await hasOutstandingEquipment(tx, actor.organizationId, id)) {
+          throw new Conflict("Return outstanding equipment before archiving this employee.");
+        }
         if (!input.archived) await validateProfile(tx, actor.organizationId, current, id);
         const [updated] = await tx.update(employees).set({ archivedAt: input.archived ? new Date() : null, revision: current.revision + 1 })
           .where(and(eq(employees.organizationId, actor.organizationId), eq(employees.id, id))).returning();

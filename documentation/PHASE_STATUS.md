@@ -8,8 +8,8 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P1 UI and design system | APPROVED | Workspace layout, local Compose and browser-verified category and report navigation delivered. |
 | P2 Authentication and organization | APPROVED | Organization profiles, branch and location masters, eight roles with configurable grants, and organization isolation for shared workflows. |
 | P3 Employee management | APPROVED | Protected employee, department and designation records with scoped search, history, archive and restore. |
-| P4 Inventory and asset master | IMPLEMENTED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
-| P5 Assignments and returns | PARTIALLY IMPLEMENTED | Browser posting and disposition workflows. Protected server posting and durable handover evidence remain. |
+| P4 Inventory and asset master | APPROVED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
+| P5 Assignments and returns | IMPLEMENTED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
 | P6 Procurement and stock | PARTIALLY IMPLEMENTED | Shared receipts and basic consumable issues are transactional. Persistent suppliers and purchase workflows remain. |
 | P7 Maintenance and lifecycle | PARTIALLY IMPLEMENTED | Browser maintenance states. Persistent lifecycle and depreciation remain. |
 | P8 Reporting and analytics | PARTIALLY IMPLEMENTED | Full-screen browser reports and shared current valuation. Protected historical reports and export parity remain. |
@@ -75,5 +75,12 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - Migration 0006 was tested both after a populated Phase 3 schema and on a fresh database. The API checks covered legacy balances, unique serials, receipt retries, archive rules, concurrent posting, scoped media authorization and asset history. Object storage used the integration fixture.
 - Shared-workspace browser coverage exercised catalogue editing, serialized receipt posting, the asset register and details. Employee and demo browser checks passed. Both local preview pages returned HTTP 200.
 - Existing pooled fixed stock retains quantity tracking. Assignments and returns are scheduled for P5. Shared photo uploads require private object storage.
+
+## Phase 5 verification
+
+- All 26 existing tests, type checking, and the API and web builds passed. Drizzle reported no pending schema changes.
+- PostgreSQL and Redis integration passed for fresh and populated upgrades, atomic rollback, duplicate serialized custody, competing returns, exact retries, partial returns, held value, preserved role restrictions, historical stock, employee clearance, and scoped evidence. Tests used a private object storage fixture.
+- The shared browser workflow covered a serialized handover, a damaged return, the clearance checklist, and viewer access. All three demo browser checks passed. Both preview pages responded with HTTP 200.
+- Procurement remains scheduled for P6. Maintenance and loss resolution remain scheduled for P7.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

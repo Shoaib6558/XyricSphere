@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import { z } from "zod";
 import { assertPermission, Conflict, nextOrganizationCode, RecordUnavailable, recordOrganizationEvent, type Actor, type Database, type Transaction } from "./live-access.js";
@@ -18,6 +18,7 @@ export const assetUpdate = z.object({
 export const assetFilters = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),
   itemId: z.uuid().optional(),
+  custody: z.enum(schema.assetCustody.enumValues).optional(),
   locationId: z.uuid().optional(),
   search: z.string().trim().max(120).optional(),
 });
@@ -49,7 +50,7 @@ export async function registerAssets(tx: Transaction, actor: Actor, receipt: typ
 export function liveAssets(db: Database, organizationId: string) {
   function records() {
     return db.select({
-      id: assets.id, code: assets.code, serialNumber: assets.serialNumber, itemId: assets.itemId, item: items.name, itemCode: items.code,
+      id: assets.id, code: assets.code, custody: assets.custody, serialNumber: assets.serialNumber, itemId: assets.itemId, item: items.name, itemCode: items.code,
       receiptId: assets.receiptId, receiptReference: movements.reference, postingDate: movements.postingDate,
       supplierReference: movements.supplierReference, location: locations.name, warrantyUntil: assets.warrantyUntil,
       notes: assets.notes, revision: assets.revision,
@@ -65,6 +66,7 @@ export function liveAssets(db: Database, organizationId: string) {
       const terms = filters.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const rows = await records().where(and(
         scope, filters.itemId ? eq(assets.itemId, filters.itemId) : undefined,
+        filters.custody ? eq(assets.custody, filters.custody) : undefined,
         filters.locationId ? eq(assets.locationId, filters.locationId) : undefined,
         ...terms.map((term) => sql`strpos(lower(concat_ws(' ', ${assets.code}, ${assets.serialNumber}, ${items.name}, ${items.code})), ${term}) > 0`),
       )).orderBy(asc(assets.code), asc(assets.id)).offset((filters.page - 1) * pageSize).limit(pageSize + 1);
@@ -76,7 +78,7 @@ export function liveAssets(db: Database, organizationId: string) {
       const history = await db.select({ id: auditEvents.id, action: auditEvents.action, createdAt: auditEvents.createdAt, actor: accounts.displayName })
         .from(auditEvents).innerJoin(accounts, and(eq(accounts.organizationId, organizationId), eq(accounts.id, auditEvents.actorId)))
         .where(and(eq(auditEvents.organizationId, organizationId), eq(auditEvents.subjectId, id),
-          inArray(auditEvents.action, ["asset.registered", "asset.updated"])))
+          or(inArray(auditEvents.action, ["asset.registered", "asset.updated", "asset.assigned"]), sql`starts_with(${auditEvents.action}, 'asset.returned.')`)))
         .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id)).limit(50);
       return { ...record, history };
     },

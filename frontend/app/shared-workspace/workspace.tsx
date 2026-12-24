@@ -11,11 +11,17 @@ import { moneyLabel } from "../prototype/valuation";
 import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
 import { AssetDirectory } from "./assets";
+import { Handovers } from "./handovers";
 import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
 import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
 import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+
+const movementLabels: Record<string, string> = {
+  receipt: "Receipt", consumable_issue: "Consumable issue", asset_assignment: "Asset handover", return_good: "Good return",
+  return_damaged: "Damaged return", return_repair: "Returned for repair", return_missing: "Missing equipment", return_lost: "Lost equipment",
+};
 
 const emptyCatalogueFilter = { main: "", sub: "", search: "", kind: "", archived: "" };
 
@@ -24,7 +30,7 @@ type Session = Account & { organizationId: string; organizationName: string; rol
 type Category = InventoryCategory;
 type Item = CatalogueItem;
 type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
-type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string };
+type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string; workflowEvidence?: boolean };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
 type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[]; organization: Organization; directory?: RoleDirectory };
 
@@ -35,6 +41,8 @@ function formValues(event: FormEvent<HTMLFormElement>) {
 
 export function SharedWorkspace() {
   const [employeeDirectoryOpen, setEmployeeDirectoryOpen] = useState(false);
+  const [handoversOpen, setHandoversOpen] = useState(false);
+  const [clearanceEmployee, setClearanceEmployee] = useState<string>();
   const [account, setAccount] = useState<Session>();
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(true);
@@ -58,6 +66,8 @@ export function SharedWorkspace() {
     setAccount(undefined);
     setData(undefined);
     setEmployeeDirectoryOpen(false);
+    setHandoversOpen(false);
+    setClearanceEmployee(undefined);
     setAssetsOpen(false);
     setItemDetail(undefined);
     setItemEditing(false);
@@ -281,11 +291,13 @@ export function SharedWorkspace() {
   const selectedStockItem = postingItems.find((item) => item.id === stockItem);
   const serialReceipt = stockKind === "receipt" && selectedStockItem?.serialized;
   const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
-    && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movement.action === "receipt" ? "Receipt" : "Consumable issue")) ?? [];
+    && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movementLabels[movement.action])) ?? [];
   const canRead = account?.permissions.includes("inventory.read");
   const canEditCatalogue = account?.permissions.includes("catalogue.write");
   const canPostStock = account?.permissions.includes("stock.post");
   const canUpload = account?.permissions.includes("attachment.write");
+  const canReadHandovers = account?.permissions.includes("assignment.read");
+  const canPostHandovers = account?.permissions.includes("assignment.manage");
 
   return (
     <>
@@ -322,7 +334,19 @@ export function SharedWorkspace() {
             {account.permissions.includes("employee.read") && <>
               <div><button className={secondary} aria-expanded={employeeDirectoryOpen} aria-controls="shared-employees"
                 onClick={() => setEmployeeDirectoryOpen((open) => !open)}>Employees</button></div>
-              {employeeDirectoryOpen && <EmployeeDirectory canManage={account.permissions.includes("employee.manage")} onExpired={expireSession} />}
+              {employeeDirectoryOpen && <EmployeeDirectory canManage={account.permissions.includes("employee.manage")} onExpired={expireSession}
+                onClearance={canReadHandovers ? (id) => { setEmployeeDirectoryOpen(false); setClearanceEmployee(id); setHandoversOpen(true); } : undefined} />}
+            </>}
+            {canReadHandovers && <>
+              <div><button className={secondary} aria-expanded={handoversOpen} aria-controls="shared-handovers"
+                onClick={() => { setClearanceEmployee(undefined); setHandoversOpen((open) => !open); }}>Handovers and returns</button></div>
+              {handoversOpen && <Handovers key={clearanceEmployee ?? "handovers"} initialEmployee={clearanceEmployee}
+                editable={Boolean(canPostHandovers)} consumables={Boolean(canPostStock)} photos={data.attachments}
+                onExpired={expireSession} onAttachment={(record) => setAttachmentView({ record })} attachOnSave={attachOnSave}
+                onStockChanged={() => {
+                  setAssetsRefresh((value) => value + 1);
+                  void run(async () => setData(await readData(account, data.items.page)));
+                }} />}
             </>}
             {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
             {canRead && <>
@@ -445,12 +469,12 @@ export function SharedWorkspace() {
                 onReset={movementQuery.trim() || movementType ? () => { setMovementQuery(""); setMovementType(""); } : undefined}
                 filters={<Field label="Movement type">
                   <select value={movementType} className={fieldClass} onChange={(event) => setMovementType(event.target.value)}>
-                    <option value="">All movements</option><option value="receipt">Receipt</option><option value="consumable_issue">Consumable issue</option>
+                    <option value="">All movements</option>{Object.entries(movementLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </Field>} />
               <Table name="Recent stock movements" empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."} headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
-                rows={movements.map((movement) => [movement.item, movement.action === "receipt" ? "Receipt" : "Issue", movement.quantity, movement.postingDate, movement.reference,
-                  ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
+                rows={movements.map((movement) => [movement.item, movementLabels[movement.action] ?? movement.action, movement.quantity, movement.postingDate, movement.reference,
+                  ...(data.attachments ? [movement.workflowEvidence ? "See handover" : <button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
                     onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
             </section>
             </>}
@@ -496,14 +520,14 @@ export function SharedWorkspace() {
               {itemDetail.archivedAt && <Badge tone="neutral">Archived</Badge>}
             </div>
             <dl className="grid gap-3 rounded-xl border border-line p-4 text-sm sm:grid-cols-2">
-              {[["Available", itemDetail.available], ["Minimum stock", itemDetail.minimumStock], ["SKU", itemDetail.sku],
+              {[["Available", itemDetail.available], ["Total held", itemDetail.held], ["Minimum stock", itemDetail.minimumStock], ["SKU", itemDetail.sku],
                 ["Unit of measurement", itemDetail.unit], ["Brand", itemDetail.brand], ["Model", itemDetail.model],
                 ["Storage location", itemDetail.location], ["Description", itemDetail.description]].map(([label, value]) =>
                 <div key={label}><dt className="font-semibold text-muted">{label}</dt><dd className="mt-1 wrap-break-word">{value ?? "—"}</dd></div>)}
             </dl>
             <div className="flex flex-wrap gap-2">
               {canEditCatalogue && !itemDetail.archivedAt && <button type="button" className={primary} disabled={busy} onClick={() => { setNotice(""); setItemEditing(true); }}>Edit item</button>}
-              {canEditCatalogue && <button type="button" className={secondary} disabled={busy || (!itemDetail.archivedAt && itemDetail.available !== 0)}
+              {canEditCatalogue && <button type="button" className={secondary} disabled={busy || (!itemDetail.archivedAt && itemDetail.held !== 0)}
                 onClick={archiveItem}>{itemDetail.archivedAt ? "Restore item" : "Archive item"}</button>}
               {data.attachments && <button type="button" className={secondary} onClick={() => setAttachmentView({ record: { type: "item", id: itemDetail.id, title: itemDetail.name } })}>Item photos</button>}
             </div>
@@ -512,7 +536,7 @@ export function SharedWorkspace() {
       )}
       {attachmentView && account && (
         <SharedAttachments key={attachmentView.record.id} target={attachmentView.record} initial={attachmentView.pending}
-          canUpload={Boolean(canUpload)} onClose={() => setAttachmentView(undefined)} />
+          canUpload={Boolean(attachmentView.record.type === "handover" || attachmentView.record.type === "return" ? canPostHandovers : canUpload)} onClose={() => setAttachmentView(undefined)} />
       )}
     </>
   );

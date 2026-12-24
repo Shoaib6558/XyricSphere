@@ -10,7 +10,9 @@ import { z } from "zod";
 import { itemArchive, itemUpdate, liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.js";
 import { assetFilters, assetUpdate, liveAssets } from "./live-assets.js";
 import { liveItemSettings } from "./live-item-settings.js";
-import { liveMedia, mediaTypes } from "./live-media.js";
+import { employeePickerFilters, handoverFilters, liveHandovers } from "./live-handovers.js";
+import { handoverInput, postHandovers, returnInput } from "./live-post-handovers.js";
+import { allocationMedia, liveMedia, mediaTargets, mediaTypes } from "./live-media.js";
 import type { liveSettings } from "./live-settings.js";
 import { checkPassword } from "./password.js";
 import { employeeArchive, employeeHistoryQuery, employeeInput, employeeListQuery, employeeMasterKind, employeeUpdate, liveEmployees, masterUpdate } from "./live-employees.js";
@@ -27,7 +29,7 @@ declare global {
     interface Locals { account: SessionAccount }
   }
 }
-const mediaParent = z.object({ type: z.enum(["item", "movement", "asset"]), id: z.uuid() });
+const mediaParent = z.object({ type: z.enum(mediaTargets), id: z.uuid() });
 
 function problem(response: Response, status: number, title: string) {
   response.status(status).type("application/problem+json").json({ status, title });
@@ -46,6 +48,8 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
   const router = express.Router();
   const organization = liveOrganization(db);
   const employees = liveEmployees(db);
+  const posting = postHandovers(db);
+  const handovers = (response: Response) => liveHandovers(db, response.locals.account.organizationId);
   const catalog = (response: Response) => liveCatalog(db, response.locals.account.organizationId);
   const itemSettings = (response: Response) => liveItemSettings(db, response.locals.account.organizationId);
   const assets = (response: Response) => liveAssets(db, response.locals.account.organizationId);
@@ -121,6 +125,8 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
 
   const canReadInventory = allows("inventory.read");
   const canManageOrganization = allows("organization.manage");
+  const canReadAssignments = allows("assignment.read");
+  const canPostAssignments = allows("assignment.manage");
   const canReadEmployees = allows("employee.read");
   const canManageEmployees = allows("employee.manage");
   const isAdmin = allows("access.manage");
@@ -237,7 +243,7 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     const key = z.enum(roles).safeParse(request.params.key);
     const input = roleGrants.safeParse(request.body);
     if (!key.success || !input.success) {
-      problem(response, 400, "Choose valid permissions. Inventory and employee changes require their corresponding read permissions.");
+      problem(response, 400, "Choose valid permissions. Changes require the corresponding read permissions. Handovers also require inventory access.");
       return;
     }
     response.json(await organization.changeGrants(response.locals.account, key.data, input.data.permissions));
@@ -293,14 +299,49 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     response.json(await employees.archive(response.locals.account, id.data, input.data));
   });
 
+  router.get("/handovers/employees", canReadAssignments, async (request, response) => {
+    const input = employeePickerFilters.safeParse(request.query);
+    if (!input.success) { problem(response, 400, "Choose valid employee filters."); return; }
+    response.json(await handovers(response).people(input.data));
+  });
+  router.get("/handovers", canReadAssignments, async (request, response) => {
+    const input = handoverFilters.safeParse(request.query);
+    if (!input.success) { problem(response, 400, "Choose valid handover filters."); return; }
+    response.json(await handovers(response).list(input.data));
+  });
+  router.get("/handovers/:id", canReadAssignments, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    if (!id.success) { problem(response, 400, "Choose a valid handover."); return; }
+    response.json(await handovers(response).detail(id.data));
+  });
+  router.get("/clearance/:employeeId", canReadAssignments, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.employeeId);
+    if (!id.success) { problem(response, 400, "Choose a valid employee."); return; }
+    response.json(await handovers(response).clearance(id.data));
+  });
+  router.post("/handovers", canPostAssignments, async (request, response) => {
+    const input = handoverInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter a valid employee, posting date, and equipment lines."); return; }
+    const result = await posting.handover(response.locals.account, input.data);
+    response.status(result.replay ? 200 : 201).json(result);
+  });
+  router.post("/returns", canPostAssignments, async (request, response) => {
+    const input = returnInput.safeParse(request.body);
+    if (!input.success) { problem(response, 400, "Enter a valid handover line, return date, quantity, and condition."); return; }
+    const result = await posting.returnEquipment(response.locals.account, input.data);
+    response.status(result.replay ? 200 : 201).json(result);
+  });
+
   router.get("/capabilities", (_request, response) => { response.json({ attachments: Boolean(media) }); });
   if (media) {
-    router.get("/attachments/:type/:id", canReadInventory, async (request, response) => {
+    router.get("/attachments/:type/:id", async (request, response) => {
       const target = mediaParent.safeParse(request.params);
       if (!target.success) { problem(response, 400, "Choose a valid attachment record."); return; }
+      const permission = allocationMedia(target.data.type) ? "assignment.read" : "inventory.read";
+      if (!response.locals.account.permissions.includes(permission)) { problem(response, 403, "This role cannot view these attachments."); return; }
       response.json(await media.list(response.locals.account.organizationId, target.data));
     });
-    router.post("/attachments/:type/:id", allows("attachment.write"), express.raw({ limit: "5mb", type: mediaTypes }), async (request, response) => {
+    router.post("/attachments/:type/:id", express.raw({ limit: "5mb", type: mediaTypes }), async (request, response) => {
       const target = mediaParent.safeParse(request.params);
       const id = z.uuid().safeParse(request.get("x-attachment-id"));
       const mimeType = request.get("content-type")?.split(";")[0];
@@ -311,14 +352,17 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
         problem(response, 400, "Choose a valid attachment with a filename.");
         return;
       }
+      const permission = allocationMedia(target.data.type) ? "assignment.manage" : "attachment.write";
+      if (!response.locals.account.permissions.includes(permission)) { problem(response, 403, "This role cannot add these attachments."); return; }
       const result = await media.save(target.data, {
         id: id.data, actor: response.locals.account, filename, mimeType, body: request.body,
       });
       response.status(result.replayed ? 200 : 201).json(result.record);
     });
-    router.get("/attachment-file/:id", canReadInventory, async (request, response) => {
+    router.get("/attachment-file/:id", async (request, response) => {
       const key = z.uuid().safeParse(request.params.id);
-      const file = key.success ? await media.read(response.locals.account.organizationId, key.data) : undefined;
+      const account = response.locals.account;
+      const file = key.success ? await media.read(account.organizationId, key.data, account.permissions) : undefined;
       if (!file) { problem(response, 404, "This attachment is unavailable."); return; }
       const disposition = file.media.mimeType === "application/pdf" ? "attachment" : "inline";
       response.set("X-Content-Type-Options", "nosniff").set("Content-Security-Policy", "default-src 'none'; sandbox")

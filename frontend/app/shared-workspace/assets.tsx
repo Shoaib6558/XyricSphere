@@ -8,11 +8,13 @@ import type { AttachmentRecord } from "./attachments";
 import type { InventoryLocation } from "./inventory-fields";
 
 type Asset = {
-  id: string; code: string; serialNumber: string; item: string; itemCode: string; location: string | null;
+  id: string; code: string; custody: string; serialNumber: string; item: string; itemCode: string; location: string | null;
   receiptId: string; receiptReference: string; postingDate: string; supplierReference: string | null;
   warrantyUntil: string | null; notes: string | null; revision: number;
 };
 type Details = Asset & { history: { id: string; action: string; actor: string; createdAt: string }[] };
+const custodyLabels: Record<string, string> = { available: "Available", assigned: "Assigned", damaged: "Damaged", under_repair: "Under repair", missing: "Missing", lost: "Lost" };
+const eventLabels: Record<string, string> = { "asset.registered": "Registered on receipt", "asset.updated": "Details updated", "asset.assigned": "Assigned to employee", "asset.returned.good": "Returned in good condition", "asset.returned.damaged": "Returned damaged", "asset.returned.under_repair": "Returned for repair", "asset.returned.missing": "Reported missing", "asset.returned.lost": "Reported lost" };
 type AssetPage = { rows: Asset[]; page: number; hasMore: boolean };
 
 export function AssetDirectory({ locations, refresh, editable, photos, onAttachment, onExpired }: {
@@ -78,13 +80,13 @@ export function AssetDirectory({ locations, refresh, editable, photos, onAttachm
     {rows.length ? <div className="overflow-x-auto">
       <table className="w-full min-w-[32rem] text-left text-sm" aria-label="Individual assets">
         <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>
-          {["Asset code", "Serial number", "Catalogue item", "Receipt", "Location"].map((label) => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
+          {["Asset code", "Serial number", "Catalogue item", "Receipt", "Location", "Custody"].map((label) => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
         </tr></thead>
         <tbody className="divide-y divide-line">{rows.map((asset) => <tr key={asset.id}>
           <td className="px-4 py-3"><button type="button" className="font-bold text-brand hover:underline" disabled={busy}
             onClick={() => void open(asset.id)}>{asset.code}</button></td>
           <td className="px-4 py-3">{asset.serialNumber}</td><td className="px-4 py-3">{asset.item}</td>
-          <td className="px-4 py-3">{asset.receiptReference}</td><td className="px-4 py-3">{asset.location || "—"}</td>
+          <td className="px-4 py-3">{asset.receiptReference}</td><td className="px-4 py-3">{asset.location || "—"}</td><td className="px-4 py-3"><Badge tone={asset.custody === "available" ? "green" : "neutral"}>{custodyLabels[asset.custody]}</Badge></td>
         </tr>)}</tbody>
       </table>
     </div> : !loading && !listError && <Empty>{search || location ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}</Empty>}
@@ -97,7 +99,7 @@ export function AssetDirectory({ locations, refresh, editable, photos, onAttachm
       <div className="grid gap-4">
         {error && <p className="text-sm text-danger" role="alert">{error}</p>}
         <dl className="grid gap-3 rounded-xl border border-line p-4 text-sm sm:grid-cols-2">
-          {[["Serial number", details.serialNumber], ["Receipt", details.receiptReference], ["Received on", details.postingDate],
+          {[["Serial number", details.serialNumber], ["Custody", custodyLabels[details.custody]], ["Receipt", details.receiptReference], ["Received on", details.postingDate],
             ["Storage location", details.location], ["Supplier reference", details.supplierReference],
             ["Warranty expiry", details.warrantyUntil], ["Notes", details.notes]].map(([label, value]) =>
             <div key={label}><dt className="font-semibold text-muted">{label}</dt><dd className="mt-1 wrap-break-word">{value || "—"}</dd></div>)}
@@ -118,7 +120,7 @@ export function AssetDirectory({ locations, refresh, editable, photos, onAttachm
         <section aria-label="Asset history" className="border-t border-line pt-3">
           <h3 className="font-bold">Asset history</h3>
           <ul className="mt-2 grid gap-2 text-sm">{details.history.map((event) => <li className="flex flex-wrap items-center gap-2" key={event.id}>
-            <Badge tone="neutral">{event.action === "asset.registered" ? "Registered on receipt" : "Details updated"}</Badge>
+            <Badge tone="neutral">{eventLabels[event.action] ?? event.action}</Badge>
             <span>{event.actor} · {new Date(event.createdAt).toLocaleString()}</span>
           </li>)}</ul>
         </section>

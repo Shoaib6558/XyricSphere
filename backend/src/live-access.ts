@@ -63,7 +63,7 @@ export async function recordOrganizationEvent(tx: Transaction, actor: Actor, sub
 }
 
 type CodedMaster = typeof schema.branches | typeof schema.locations | typeof schema.departments | typeof schema.designations | typeof schema.employees
-  | typeof schema.inventoryItems | typeof schema.individualAssets;
+  | typeof schema.inventoryItems | typeof schema.individualAssets | typeof schema.assetHandovers | typeof schema.assetReturns;
 
 export async function nextOrganizationCode(tx: Transaction, organizationId: string, table: CodedMaster, prefix: string) {
   const [value] = await tx.select({

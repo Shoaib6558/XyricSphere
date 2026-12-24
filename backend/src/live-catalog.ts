@@ -2,13 +2,13 @@ import { and, asc, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import { assertPermission, Conflict, type Actor, type Database, type Transaction } from "./live-access.js";
 import { z } from "zod";
+import { availableDelta, availableFromDate, heldDelta, linkedToHandover } from "./live-stock.js";
 import { matchingSerials, registerAssets, serialNumbers } from "./live-assets.js";
 
 const item = schema.inventoryItems;
 const category = schema.inventoryCategories;
 const movement = schema.stockMovements;
 const audit = schema.auditEvents;
-const signedQuantity = sql`case when ${movement.kind} = 'receipt' then ${movement.quantity} else -${movement.quantity} end`;
 
 const unitCostFields = {
   unitCostMinor: z.number().int().min(0).max(9999999999).optional(),
@@ -52,7 +52,7 @@ export async function checkInventoryLocation(tx: Transaction, organizationId: st
 export const newMovement = z.object({
   itemId: z.uuid(),
   idempotencyKey: z.uuid(),
-  kind: z.enum(schema.stockMovementKind.enumValues),
+  kind: z.enum(["receipt", "consumable_issue"]),
   quantity: z.number().int().min(1).max(100000),
   postingDate: z.iso.date(),
   reference: z.string().trim().min(1).max(100),
@@ -68,7 +68,7 @@ export function liveCatalog(db: Database, organizationId: string) {
   const costedReceipt = sql`from ${movement} as priced where priced."itemId" = ${item.id} and priced."organizationId" = ${item.organizationId}
     and priced.kind = 'receipt' and priced."unitCostMinor" is not null
     order by priced."postingDate" desc, priced."createdAt" desc, priced.id desc limit 1`;
-  const available = sql<number>`coalesce(sum(${signedQuantity}), 0)`;
+  const available = sql<number>`coalesce(sum(${availableDelta}), 0)`;
   const unitCost = sql<number>`coalesce((select priced."unitCostMinor" ${costedReceipt}), ${item.unitCostMinor})`;
   const currency = sql<string>`coalesce((select priced.currency ${costedReceipt}), ${item.currency})`;
 
@@ -98,7 +98,7 @@ export function liveCatalog(db: Database, organizationId: string) {
     async valuation() {
       const stock = db.select({
         categoryId: item.categoryId, kind: item.kind,
-        currency: currency.as("valuation_currency"), unitCost: unitCost.as("valuation_unit_cost"), available: available.as("valuation_available"),
+        currency: currency.as("valuation_currency"), unitCost: unitCost.as("valuation_unit_cost"), available: sql<string>`coalesce(sum(${heldDelta}), 0)`.as("valuation_available"),
       }).from(item).leftJoin(movement, and(scope(movement), eq(movement.itemId, item.id))).where(scope(item)).groupBy(item.id).as("current_inventory");
       return db.select({
         categoryId: stock.categoryId, kind: stock.kind, currency: stock.currency,
@@ -173,9 +173,8 @@ export function liveCatalog(db: Database, organizationId: string) {
         await checkInventoryLocation(tx, organizationId, input.locationId);
         if (input.kind === "consumable_issue") {
           if (current.kind !== "consumable") throw new Conflict("Choose a consumable item.");
-          const [balance] = await tx.select({ value: sql<number>`coalesce(sum(${signedQuantity}), 0)`.mapWith(Number) })
-            .from(movement).where(and(scope(movement), eq(movement.itemId, input.itemId)));
-          if (input.quantity > balance.value) throw new Conflict("Available stock is " + balance.value + " units.");
+          const balance = await availableFromDate(tx, organizationId, input.itemId, input.postingDate);
+          if (input.quantity > balance) throw new Conflict("Available stock is " + Math.max(0, balance) + " units.");
         }
         const { serialNumbers: serials, ...posting } = input;
         const [entry] = await tx.insert(movement).values({ ...posting, organizationId, actorId: actor.id }).onConflictDoNothing({
@@ -189,7 +188,7 @@ export function liveCatalog(db: Database, organizationId: string) {
     },
     history: () => db.select({
       id: movement.id, code: item.code, item: item.name, action: movement.kind,
-      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference,
+      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference, workflowEvidence: linkedToHandover,
     }).from(movement).innerJoin(item, and(scope(item), eq(item.id, movement.itemId))).where(scope(movement))
       .orderBy(desc(movement.createdAt)).limit(50),
     events: () => db.select({

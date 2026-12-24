@@ -2,10 +2,12 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { schema } from "@xyric-sphere/db";
 import type { z } from "zod";
 import { assertPermission, Conflict, RecordUnavailable, recordOrganizationEvent, type Actor, type Database, type Transaction } from "./live-access.js";
+import { availableDelta, heldDelta } from "./live-stock.js";
 import { checkInventoryLocation, type itemArchive, type itemUpdate } from "./live-catalog.js";
 
 const { inventoryItems: items, inventoryCategories: categories, stockMovements: stock, locations } = schema;
-const quantity = sql<number>`coalesce(sum(case when ${stock.kind} = 'receipt' then ${stock.quantity} else -${stock.quantity} end), 0)`.mapWith(Number);
+const quantity = sql<number>`coalesce(sum(${availableDelta}), 0)`.mapWith(Number);
+const heldQuantity = sql<number>`coalesce(sum(${heldDelta}), 0)`.mapWith(Number);
 
 export function liveItemSettings(db: Database, organizationId: string) {
   const itemScope = eq(items.organizationId, organizationId);
@@ -22,13 +24,13 @@ export function liveItemSettings(db: Database, organizationId: string) {
   return {
     async get(id: string) {
       const [record] = await db.select({
-        item: items, available: quantity, hasMovements: sql<boolean>`count(${stock.id}) > 0`, location: locations.name,
+        item: items, available: quantity, held: heldQuantity, hasMovements: sql<boolean>`count(${stock.id}) > 0`, location: locations.name,
       }).from(items)
         .leftJoin(stock, and(stockScope, eq(stock.itemId, items.id)))
         .leftJoin(locations, and(eq(locations.organizationId, organizationId), eq(locations.id, items.locationId)))
         .where(and(itemScope, eq(items.id, id))).groupBy(items.id, locations.name);
       if (!record) throw new RecordUnavailable("This inventory item is unavailable.");
-      return { ...record.item, available: record.available, hasMovements: record.hasMovements, location: record.location };
+      return { ...record.item, available: record.available, held: record.held, hasMovements: record.hasMovements, location: record.location };
     },
     async update(id: string, { revision, ...input }: z.infer<typeof itemUpdate>, actor: Actor) {
       return db.transaction(async (tx) => {
@@ -56,7 +58,7 @@ export function liveItemSettings(db: Database, organizationId: string) {
         const current = await lockItem(tx, id, revision);
         if (archived === Boolean(current.archivedAt)) return current;
         if (archived) {
-          const [balance] = await tx.select({ quantity }).from(stock).where(and(stockScope, eq(stock.itemId, id)));
+          const [balance] = await tx.select({ quantity: heldQuantity }).from(stock).where(and(stockScope, eq(stock.itemId, id)));
           if (balance.quantity !== 0) throw new Conflict("An item with stock on hand cannot be archived.");
         }
         const [saved] = await tx.update(items).set({ archivedAt: archived ? new Date() : null, revision: revision + 1 })
