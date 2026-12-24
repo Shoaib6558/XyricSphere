@@ -46,6 +46,8 @@ Open the web page and run the [API smoke checks](api.md#smoke-checks). The [deve
 
 Use `powershell -NoProfile -File scripts/verify-release.ps1` from a developer checkout with installed npm dependencies, Chromium for Playwright, Docker, and OpenSSL. The script uses disposable PostgreSQL and Redis containers and requires loopback ports 4100 and 13103 to be free for browser testing. It verifies populated upgrades, a fresh migration, secure session behavior through a test TLS proxy, and database backup and restore. The repository includes a [private deployment template and acceptance checklist](DEPLOYMENT_GUIDE.md#https-template-and-release-rehearsal).
 
+Use `-ObjectStoreImage $minioImage` to include the paired database and attachment restore. The script uses two disposable HTTPS MinIO instances and reconciles the restored attachment through the normal API. For target staging, record the database snapshot cutoff, the matching bucket recovery point, and the measured recovery time.
+
 ## Production release checklist
 
 - Verify login, session protection, role enforcement, request validation, and audit history for each workflow moved into the shared workspace.

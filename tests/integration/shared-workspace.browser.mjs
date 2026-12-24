@@ -14,7 +14,9 @@ test("the shared workspace supports organization and employee setup and enforces
     await page.goto(new URL("/shared-workspace", origin).href);
     await page.getByLabel("Work email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
+    const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/v1/live/session" && result.request().method() === "POST");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    assert.equal((await response).status(), 200, "Shared workspace sign-in should succeed.");
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     return page;
   }

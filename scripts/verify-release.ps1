@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$ObjectStoreImage = "")
 
 $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -8,6 +8,7 @@ $id=[guid]::NewGuid().ToString('N').Substring(0,10)
 $pg="xyric-release-db-$id"
 $redis="xyric-release-redis-$id"
 $started=@()
+$fixtureContainers=@($redis,$pg)
 $env:XYRIC_API_ORIGIN = "http://127.0.0.1:4100"
 foreach ($name in @("XYRIC_S3_BUCKET","XYRIC_S3_REGION","XYRIC_S3_ENDPOINT","XYRIC_S3_ACCESS_KEY","XYRIC_S3_SECRET_KEY","XYRIC_FIXTURE_TLS_CERT","XYRIC_FIXTURE_TLS_KEY")) {
   [Environment]::SetEnvironmentVariable($name, $null, "Process")
@@ -16,6 +17,8 @@ $env:POSTGRES_PASSWORD=[guid]::NewGuid().ToString('N')
 $env:XYRIC_TEST_PASSWORD=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $logs=Join-Path ([IO.Path]::GetTempPath()) "xyric-release-$id"
 New-Item -ItemType Directory -Path $logs | Out-Null
+$certs = Join-Path $logs "certs"
+New-Item -ItemType Directory -Path $certs | Out-Null
 function Check { param([string]$step) if ($LASTEXITCODE -ne 0) { throw "$step failed ($LASTEXITCODE)." } }
 try {
   docker run -d --rm --label xyric-sphere.test=release --name $pg -p '127.0.0.1::5432' -e POSTGRES_PASSWORD -e POSTGRES_DB=xyric_sphere_test_upgrade postgres:18.7-alpine | Out-Null
@@ -89,14 +92,53 @@ select json_build_array(
   $tool=Get-Command openssl -ErrorAction SilentlyContinue
   $openssl=if ($tool) { $tool.Source } else { Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe' }
   if (-not (Test-Path -LiteralPath $openssl -PathType Leaf)) { throw 'OpenSSL is needed for the disposable HTTPS fixture.' }
-  $env:XYRIC_FIXTURE_TLS_CERT=Join-Path $logs 'fixture-cert.pem'
-  $env:XYRIC_FIXTURE_TLS_KEY=Join-Path $logs 'fixture-key.pem'
+  $env:XYRIC_FIXTURE_TLS_CERT=Join-Path $certs 'public.crt'
+  $env:XYRIC_FIXTURE_TLS_KEY=Join-Path $certs 'private.key'
   $opensslArgs = @('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1',
     '-keyout', ('"' + $env:XYRIC_FIXTURE_TLS_KEY + '"'), '-out', ('"' + $env:XYRIC_FIXTURE_TLS_CERT + '"'))
   $certificate = Start-Process -FilePath $openssl -ArgumentList $opensslArgs -WindowStyle Hidden -Wait -PassThru -RedirectStandardError (Join-Path $logs 'openssl.err')
   if ($certificate.ExitCode -ne 0) { throw 'Could not generate the HTTPS test certificate.' }
   node --test tests/integration/release-transport.test.mjs
   Check 'HTTPS secure session verification'
+  if ($ObjectStoreImage) {
+    $sourceStore="xyric-release-objects-source-$id"
+    $restoreStore="xyric-release-objects-restore-$id"
+    $fixtureContainers=@($restoreStore,$sourceStore)+$fixtureContainers
+    $env:MINIO_ROOT_USER="xyric-$id"
+    $env:MINIO_ROOT_PASSWORD=[guid]::NewGuid().ToString("N")+[guid]::NewGuid().ToString("N")
+    $env:XYRIC_S3_ACCESS_KEY=$env:MINIO_ROOT_USER
+    $env:XYRIC_S3_SECRET_KEY=$env:MINIO_ROOT_PASSWORD
+    $env:XYRIC_S3_BUCKET="xyric-fixture-evidence"
+    $env:XYRIC_S3_REGION="us-east-1"
+    $env:XYRIC_RECOVERY_WORKDIR=$logs
+    $env:XYRIC_RECOVERY_REDIS_URL=$env:XYRIC_TEST_REDIS_URL+"/1"
+    $env:NODE_EXTRA_CA_CERTS=$env:XYRIC_FIXTURE_TLS_CERT
+    foreach ($name in @($sourceStore,$restoreStore)) {
+      docker run -d --rm --label xyric-sphere.test=release --name $name -p "127.0.0.1::9000" -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD --mount "type=bind,src=$certs,dst=/certs,readonly" $ObjectStoreImage server /data --certs-dir /certs --address ":9000" | Out-Null
+      Check "Private object store startup"
+    }
+    docker exec $pg createdb -U postgres -T xyric_sphere_test_browser xyric_sphere_test_media
+    Check "Media fixture database"
+    $sourcePort=((docker port $sourceStore 9000/tcp) -split ":")[-1].Trim()
+    $env:XYRIC_S3_ENDPOINT="https://127.0.0.1:$sourcePort"
+    $env:XYRIC_RECOVERY_DATABASE_URL=$dbRoot+"xyric_sphere_test_media"
+    node tests/integration/object-recovery.mjs capture
+    Check "Private object backup"
+    docker exec $pg pg_dump -U postgres -Fc -f /tmp/xyric-release-media.dump xyric_sphere_test_media
+    Check "Attachment metadata backup"
+    docker exec $pg createdb -U postgres xyric_sphere_test_media_restore
+    Check "Media recovery database creation"
+    docker exec $pg pg_restore -U postgres --exit-on-error --no-owner -d xyric_sphere_test_media_restore /tmp/xyric-release-media.dump
+    Check "Attachment metadata restore"
+    $restoredPort=((docker port $restoreStore 9000/tcp) -split ":")[-1].Trim()
+    $env:XYRIC_S3_ENDPOINT="https://127.0.0.1:$restoredPort"
+    $env:XYRIC_RECOVERY_DATABASE_URL=$dbRoot+"xyric_sphere_test_media_restore"
+    node tests/integration/object-recovery.mjs restore
+    Check "Private object recovery through the API"
+    foreach ($name in @("XYRIC_S3_BUCKET","XYRIC_S3_REGION","XYRIC_S3_ENDPOINT","XYRIC_S3_ACCESS_KEY","XYRIC_S3_SECRET_KEY","NODE_EXTRA_CA_CERTS")) {
+      [Environment]::SetEnvironmentVariable($name, $null, "Process")
+    }
+  }
   foreach ($port in @(4100,13103)) {
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "Port $port is occupied." }
   }
@@ -126,13 +168,12 @@ select json_build_array(
   }
   throw
 } finally {
-  foreach ($pem in @('fixture-key.pem','fixture-cert.pem')) {
-    $file = Join-Path $logs $pem
-    if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+  foreach ($proc in $started) { if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue } }
+  foreach ($name in $fixtureContainers) {
+    if (docker ps --filter "name=^/$name$" --filter "label=xyric-sphere.test=release" --format "{{.Names}}") { docker stop $name | Out-Null }
+  }
+  foreach ($file in @($env:XYRIC_FIXTURE_TLS_CERT,$env:XYRIC_FIXTURE_TLS_KEY,(Join-Path $logs "attachment.bin"),(Join-Path $logs "attachment.json"))) {
+    if ($file -and (Test-Path -LiteralPath $file -PathType Leaf)) { Remove-Item -LiteralPath $file }
   }
   Pop-Location
-  foreach ($proc in $started) { if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue } }
-  foreach ($name in @($redis,$pg)) {
-    if (docker ps --filter "name=^/$name$" --filter 'label=xyric-sphere.test=release' --format '{{.Names}}') { docker stop $name | Out-Null }
-  }
 }

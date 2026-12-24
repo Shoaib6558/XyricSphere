@@ -116,7 +116,11 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
       if (!media || !permissions.includes(media.goodsReceiptId ? "procurement.read" : media.handoverId || media.returnId ? "assignment.read" : "inventory.read")) return undefined;
       const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: media.objectKey }), { abortSignal: AbortSignal.timeout(6000) });
       if (response.ContentLength !== media.bytes || !response.Body) throw new Error("Stored attachment metadata does not match.");
-      return { media, bytes: Buffer.from(await response.Body.transformToByteArray()) };
+      const bytes = Buffer.from(await response.Body.transformToByteArray());
+      if (bytes.length !== media.bytes || createHash("sha256").update(bytes).digest("hex") !== media.checksum) {
+        throw new Error("Stored attachment content does not match.");
+      }
+      return { media, bytes };
     },
   };
 }
