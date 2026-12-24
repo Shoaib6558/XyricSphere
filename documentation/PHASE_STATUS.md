@@ -10,12 +10,16 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P3 Employee management | APPROVED | Protected employee, department and designation records with scoped search, history, archive and restore. |
 | P4 Inventory and asset master | APPROVED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
 | P5 Assignments and returns | APPROVED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
-| P6 Procurement and stock | IMPLEMENTED | Suppliers, purchase approvals and orders, partial goods receipts, early closure, low-stock filtering, and private evidence. |
-| P7 Maintenance and lifecycle | IMPLEMENTED | Serialized lifecycle events, maintenance and recovery, disposal, evidence, and receipt-based depreciation. |
-| P8 Reporting and analytics | IMPLEMENTED | Fifteen protected shared reports with date and category filters, CSV export, and print. |
-| P9 Testing and private deployment | TESTING | Loopback staging, application rollback, PostgreSQL restore, and paired private S3 recovery verified. Target staging and owner approval are pending. |
+| P6 Procurement and stock | APPROVED | Suppliers, purchase approvals and orders, partial goods receipts, early closure, low-stock filtering, and private evidence. |
+| P7 Maintenance and lifecycle | APPROVED | Serialized lifecycle events, maintenance and recovery, disposal, evidence, and receipt-based depreciation. |
+| P8 Reporting and analytics | APPROVED | Fifteen protected shared reports with date and category filters, CSV export, and print. |
+| P9 Testing and private deployment | TESTING | Loopback staging, application rollback, PostgreSQL restore, and paired private S3 recovery verified. Private staging acceptance and final release sign-off are pending. |
 
 Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLEMENTED`, `PARTIALLY IMPLEMENTED`, `TESTING`, `APPROVED`, `BLOCKED`.
+
+## Owner approval
+
+The owner approved the completed development phases through P8 and continuation to private staging. Phase 9 requires verification on the designated host and final release sign-off after those checks.
 
 ## Technical risk register
 
