@@ -3,9 +3,10 @@ import { Camera, ImagePlus, X } from "lucide-react";
 import { cloneElement, useEffect, useId, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from "react";
 import type { Photo } from "./model";
 
-export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-brand-hover disabled:opacity-50";
-export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink transition-colors hover:border-chart-light hover:bg-tint/45 disabled:opacity-50";
-export const fieldClass = "min-h-10 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-soft focus:border-brand";
+export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-brand-hover disabled:opacity-50";
+export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink transition-colors duration-150 hover:border-chart-light hover:bg-tint/45 disabled:opacity-50";
+export const fieldClass = "min-h-10 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base sm:text-sm text-ink placeholder:text-soft transition-colors duration-150 focus:border-brand user-invalid:border-danger";
+export const formFooter = "sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-line bg-surface py-3";
 export const card = "rounded-2xl border border-line bg-surface shadow-panel";
 export const textButton = "inline-flex items-center gap-1.5 rounded text-sm font-semibold text-brand hover:underline";
 
@@ -24,10 +25,19 @@ export function Badge({ children, tone = "blue" }: { children: ReactNode; tone?:
 
 export function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
   const id = useId();
+  const [message, setMessage] = useState("");
   return (
-    <div className="grid gap-1.5 text-sm font-medium text-ink">
+    <div className="grid min-w-0 gap-1.5 text-sm font-semibold text-ink"
+      onInvalid={(event) => {
+        const target = event.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+          setMessage(target.validationMessage);
+        }
+      }}
+      onChange={() => setMessage("")}>
       <label htmlFor={id}>{label}</label>
-      {cloneElement(children, { id })}
+      {cloneElement(children, { id, ...(message && { "aria-invalid": true, "aria-describedby": id + "-error" }) })}
+      {message && <span id={id + "-error"} className="text-sm font-medium text-danger">{message}</span>}
     </div>
   );
 }
@@ -52,8 +62,16 @@ export function Dialog({ title, description, onClose, children, placement = "cen
   return (
     <dialog
       ref={dialog}
+      data-placement={placement}
       aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onKeyDown={(event) => {
+        // Native search inputs consume Escape to clear their text before the dialog can close.
+        if (event.key === "Escape" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type === "search") {
+          event.preventDefault();
+          onClose();
+        }
+      }}
       className={dimensions + " overflow-y-auto border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-navy-deep/55"}
     >
       <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4 sm:px-6">
@@ -70,7 +88,7 @@ export function Dialog({ title, description, onClose, children, placement = "cen
   );
 }
 
-function PhotoPreview({ photo, remove }: { photo: Photo; remove?: () => void }) {
+export function PhotoPreview({ photo, remove }: { photo: Photo; remove?: () => void }) {
   const [url, setUrl] = useState("");
 
   useEffect(() => {

@@ -106,3 +106,27 @@ test("a narrow screen opens the report drawer and previews date-range reports", 
   await drawer.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Browse reports" }).waitFor();
 });
+
+test("compact navigation and keyboard actions respect reduced motion", async (context) => {
+  const page = await openWorkspace(context, { width: 1280, height: 720 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("button", { name: "Subcategories" }).click();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await nav.getByRole("button", { name: "Subcategories" }).waitFor();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search workspace" });
+  await search.getByRole("searchbox").fill("Receive stock");
+  await search.getByRole("searchbox").press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const receipt = page.getByRole("dialog", { name: "New stock receipt" });
+  await receipt.getByLabel("Supplier name").waitFor();
+  assert.equal(await receipt.evaluate((element) => getComputedStyle(element).animationName), "none");
+  await receipt.getByRole("button", { name: "Cancel" }).click();
+  await receipt.waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+k");
+  await search.getByRole("searchbox").fill("Inventory");
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "hidden" });
+});

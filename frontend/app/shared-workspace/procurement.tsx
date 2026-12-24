@@ -205,7 +205,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
           {view.record.status === "open" && receivable && <button className={primary} disabled={busy} onClick={() => setView({ ...view, action: "receive" })}>Receive delivery</button>}
           {view.record.status === "open" && manageable && <button className={secondary} disabled={busy} onClick={() => setView({ ...view, action: "close" })}>Close unreceived balance</button>}
         </div>
-        {view.action === "receive" && receivable && <GoodsReceiptForm order={view.record} locations={locations} photos={photos} busy={busy} submit={(body, file) => run(async () => {
+        {view.action === "receive" && receivable && <GoodsReceiptForm cancel={() => setView({ ...view, action: undefined })} order={view.record} locations={locations} photos={photos} busy={busy} submit={(body, file) => run(async () => {
           const result = await request<{ id: string; code: string }>("/procurement/orders/" + view.record.id + "/receipts", "POST", body);
           onStockChanged();
           await attachOnSave({ type: "goods_receipt", id: result.id, title: result.code }, file);

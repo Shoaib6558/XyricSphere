@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added a collapsible sidebar, permission-aware Settings navigation and keyboard shortcuts for common actions. Grouped entry fields, added attachment previews and sticky actions, and refined typography and reduced-motion support.
+- Added searchable stock movement notes in migration 0010. Apply the migration before deploying the new API.
+
 - Matched the workspace and sign-in colors to the nine-tile logo with deep navy, cobalt, periwinkle, and lime accents.
 
 - Applied the nine-tile XyricSphere logo to sign-in, navigation, and the browser tab.

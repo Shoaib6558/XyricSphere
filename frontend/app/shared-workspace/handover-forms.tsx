@@ -1,8 +1,9 @@
 "use client";
 
+import { EntryAttachment } from "./attachments";
 import { useRef, useState } from "react";
 import { dateKey } from "../prototype/model";
-import { Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Field, fieldClass, formFooter, primary, secondary } from "../prototype/ui";
 import { usePostingRequest, WorkflowPicker } from "./workflow-fields";
 
 export type EmployeeChoice = { id: string; code: string; name: string; department: string; status: string; archivedAt: string | null };
@@ -33,12 +34,11 @@ export type Submission = (body: object, attachment?: FormDataEntryValue) => Prom
 export const employeeLabel = (employee: EmployeeChoice) => employee.code + " · " + employee.name;
 const itemLabel = (item: PickedItem) => item.code + " · " + item.name;
 const assetLabel = (asset: PickedAsset) => asset.code + " · " + asset.serialNumber;
-const fileTypes = "image/jpeg,image/png,image/webp,application/pdf";
 
 type DraftLine = { key: number; item?: PickedItem; asset?: PickedAsset; quantity: string; condition: "good" | "fair" };
 
-export function HandoverForm({ busy, photos, consumables, onExpired, submit }: {
-  busy: boolean; photos: boolean; consumables: boolean; onExpired: () => void; submit: Submission;
+export function HandoverForm({ busy, photos, consumables, onExpired, submit, cancel }: {
+  busy: boolean; photos: boolean; consumables: boolean; onExpired: () => void; submit: Submission; cancel: () => void;
 }) {
   const [employee, setEmployee] = useState<EmployeeChoice>();
   const [lines, setLines] = useState<DraftLine[]>([{ key: 1, quantity: "1", condition: "good" }]);
@@ -93,12 +93,15 @@ export function HandoverForm({ busy, photos, consumables, onExpired, submit }: {
     }}>Add equipment line</button></div>
     <Field label="Handover notes"><textarea className={fieldClass} name="notes" maxLength={1000} rows={2} /></Field>
     <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" name="acknowledged" className="size-4 accent-brand" /> Employee acknowledgment recorded</label>
-    {photos && <Field label="Handover photo or PDF"><input className={fieldClass} name="attachment" type="file" accept={fileTypes} /></Field>}
-    <div><button className={primary} disabled={busy || !complete}>Post handover</button></div>
+    {photos && <EntryAttachment label="Handover photo or PDF" />}
+    <footer className={formFooter}>
+      <button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel</button>
+      <button className={primary} disabled={busy || !complete}>Post handover</button>
+    </footer>
   </form>;
 }
 
-export function ReturnForm({ handover, busy, photos, submit }: { handover: Handover; busy: boolean; photos: boolean; submit: Submission }) {
+export function ReturnForm({ handover, busy, photos, submit, cancel }: { handover: Handover; busy: boolean; photos: boolean; submit: Submission; cancel: () => void }) {
   const open = handover.lines.filter((line) => line.outstanding > 0);
   const [lineId, setLineId] = useState(open[0]?.id ?? "");
   const line = open.find((entry) => entry.id === lineId);
@@ -127,7 +130,10 @@ export function ReturnForm({ handover, busy, photos, submit }: { handover: Hando
       {Object.entries(returnLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select></Field>
     <Field label="Return notes"><textarea className={fieldClass} name="notes" maxLength={1000} rows={2} /></Field>
-    {photos && <Field label="Return photo or PDF"><input className={fieldClass} name="attachment" type="file" accept={fileTypes} /></Field>}
-    <div><button className={primary} disabled={busy || !line}>Post return</button></div>
+    {photos && <EntryAttachment label="Return photo or PDF" />}
+    <footer className={formFooter}>
+      <button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel</button>
+      <button className={primary} disabled={busy || !line}>Post return</button>
+    </footer>
   </form>;
 }

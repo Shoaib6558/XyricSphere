@@ -22,8 +22,8 @@ export function OrganizationSettings({ organization, editable, busy, save }: {
   }
 
   return (
-    <details className={card + " p-5"}>
-      <summary className="cursor-pointer text-lg font-extrabold" aria-label="Organization setup">Organization setup</summary>
+    <section className={card + " p-5"}>
+      <h2 className="text-lg font-extrabold">Organization setup</h2>
       <div className="mt-4 grid gap-5">
         {editable && (
           <form aria-label="Organization profile" className="flex flex-wrap items-end gap-3"
@@ -32,7 +32,7 @@ export function OrganizationSettings({ organization, editable, busy, save }: {
             <button className={secondary} disabled={busy}>Save organization</button>
           </form>
         )}
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid gap-5 2xl:grid-cols-2">
           <section className="rounded-xl border border-line p-4" aria-labelledby="branch-heading">
             <h3 id="branch-heading" className="mb-3 font-bold">Branches</h3>
             {editable && (
@@ -84,7 +84,7 @@ export function OrganizationSettings({ organization, editable, busy, save }: {
           </section>
         </div>
       </div>
-    </details>
+    </section>
   );
 }
 
@@ -102,9 +102,9 @@ export function RolePermissions({ directory, busy, save }: { directory: RoleDire
   const locked = role.key === "super_admin";
 
   return (
-    <details className={card + " p-5"}>
-      <summary className="cursor-pointer text-lg font-extrabold">Role permissions</summary>
-      <form aria-label="Role permissions" key={role.key + role.permissions.join(",")} className="mt-4 grid max-w-xl gap-3"
+    <section className={card + " p-5"}>
+      <h2 className="text-lg font-extrabold">Role permissions</h2>
+      <form aria-label="Role permissions" key={role.key + role.permissions.join(",")} className="mt-4 grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           const permissions = new FormData(event.currentTarget).getAll("permission");
@@ -113,7 +113,7 @@ export function RolePermissions({ directory, busy, save }: { directory: RoleDire
         <Field label="Configure role"><select className={fieldClass} value={key} onChange={(event) => setKey(event.target.value)}>
           {directory.roles.map((entry) => <option key={entry.key} value={entry.key}>{entry.name}</option>)}
         </select></Field>
-        <fieldset className="grid gap-2" disabled={busy || locked}>
+        <fieldset className="grid gap-2 sm:grid-cols-2" disabled={busy || locked}>
           <legend className="mb-2 text-sm font-bold">Allowed actions</legend>
           {Object.entries(directory.permissionLabels).map(([permission, label]) => (
             <label key={permission} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
@@ -125,6 +125,6 @@ export function RolePermissions({ directory, busy, save }: { directory: RoleDire
         {locked ? <p className="text-sm text-muted">Super Administrator permissions are fixed.</p>
           : <button className={primary + " justify-self-start"} disabled={busy}>Save permissions</button>}
       </form>
-    </details>
+    </section>
   );
 }

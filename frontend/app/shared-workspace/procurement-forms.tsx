@@ -1,8 +1,9 @@
 "use client";
 
+import { EntryAttachment } from "./attachments";
 import { useRef, useState } from "react";
 import { dateKey } from "../prototype/model";
-import { Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Field, fieldClass, formFooter, primary, secondary } from "../prototype/ui";
 import { StorageLocationField, type InventoryLocation } from "./inventory-fields";
 import { usePostingRequest, WorkflowPicker } from "./workflow-fields";
 
@@ -105,8 +106,8 @@ export function OrderForm({ purchase, busy, onExpired, submit }: {
   </form>;
 }
 
-export function GoodsReceiptForm({ order, locations, busy, photos, submit }: {
-  order: PurchaseOrder; locations: InventoryLocation[]; busy: boolean; photos: boolean; submit: Submit;
+export function GoodsReceiptForm({ order, locations, busy, photos, submit, cancel }: {
+  order: PurchaseOrder; locations: InventoryLocation[]; busy: boolean; photos: boolean; submit: Submit; cancel: () => void;
 }) {
   const open = order.lines.filter((line) => line.remaining > 0);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -142,7 +143,10 @@ export function GoodsReceiptForm({ order, locations, busy, photos, submit }: {
       </div>}
     </fieldset>)}
     <Field label="Goods receipt notes"><textarea name="notes" className={fieldClass} rows={2} maxLength={1000} /></Field>
-    {photos && <Field label="Delivery photo or PDF"><input name="attachment" className={fieldClass} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
-    <div><button className={primary} disabled={busy || !open.some((line) => quantities[line.id] > 0)}>Post goods receipt</button></div>
+    {photos && <EntryAttachment label="Delivery photo or PDF" />}
+    <footer className={formFooter}>
+      <button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel</button>
+      <button className={primary} disabled={busy || !open.some((line) => quantities[line.id] > 0)}>Post goods receipt</button>
+    </footer>
   </form>;
 }

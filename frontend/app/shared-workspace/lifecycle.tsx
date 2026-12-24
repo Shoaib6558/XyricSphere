@@ -1,6 +1,7 @@
+import { EntryAttachment } from "./attachments";
 import { useState } from "react";
 import { dateKey } from "../prototype/model";
-import { Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Field, fieldClass, formFooter, primary, secondary } from "../prototype/ui";
 import { moneyLabel } from "../prototype/valuation";
 import type { AttachmentRecord } from "./attachments";
 import { unitCost } from "./inventory-fields";
@@ -85,8 +86,11 @@ export function Lifecycle({ asset, manage, depreciation, photos, onExpired, refr
         <Field label="Cost currency"><input name="currency" maxLength={3} pattern="[A-Za-z]{3}" className={fieldClass} /></Field>
       </div>}
       <Field label="Issue or event notes"><textarea name="notes" className={fieldClass} maxLength={1000} required rows={2} /></Field>
-      {photos && action !== "depreciation_basis" && <Field label="Lifecycle photo or PDF"><input name="attachment" className={fieldClass} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
-      <div><button className={primary} disabled={busy}>Post lifecycle event</button></div>
+      {photos && action !== "depreciation_basis" && <EntryAttachment label="Lifecycle photo or PDF" />}
+      <footer className={formFooter}>
+        <button type="button" className={secondary} disabled={busy} onClick={() => setAction("")}>Cancel</button>
+        <button className={primary} disabled={busy}>Post lifecycle event</button>
+      </footer>
     </form>}
     {list.loading && <p className="text-sm text-muted" role="status">Loading lifecycle events…</p>}
     {list.data && !rows.length && <p className="text-sm text-muted">No lifecycle events yet.</p>}

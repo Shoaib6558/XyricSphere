@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryAttachment } from "./attachments";
 import { useState } from "react";
 import { CategoryFields } from "../prototype/category-fields";
 import { categoryPath } from "../prototype/categories";
@@ -79,6 +80,6 @@ export function InventoryItemFields({ categories, locations, record, photo }: {
         <div className="sm:col-span-2"><Field label="Description"><textarea className={fieldClass} name="description" rows={3} maxLength={1000} defaultValue={record?.description ?? ""} /></Field></div>
       </div>
     </details>
-    {photo && <Field label="Item photo"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp" /></Field>}
+    {photo && <EntryAttachment label="Item photo" pdf={false} />}
   </>;
 }

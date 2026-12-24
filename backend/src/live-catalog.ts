@@ -57,6 +57,7 @@ export const newMovement = z.object({
   postingDate: z.iso.date(),
   reference: z.string().trim().min(1).max(100),
   locationId: z.uuid().optional(),
+  notes: z.string().trim().max(1000).transform((value) => value || undefined).optional(),
   supplierReference: z.string().trim().min(1).max(100).optional(),
   warrantyUntil: z.iso.date().optional(),
   serialNumbers: serialNumbers.optional(),
@@ -81,6 +82,7 @@ export async function postInventoryMovement(tx: Transaction, actor: Actor, input
       || existing.quantity !== input.quantity || existing.postingDate !== input.postingDate || existing.reference !== input.reference
       || (existing.unitCostMinor ?? undefined) !== input.unitCostMinor || (existing.currency ?? undefined) !== input.currency
       || (existing.locationId ?? undefined) !== input.locationId || (existing.warrantyUntil ?? undefined) !== input.warrantyUntil
+      || (existing.notes ?? undefined) !== input.notes
       || (existing.supplierReference ?? undefined) !== input.supplierReference
       || !await matchingSerials(tx, organizationId, existing.id, input.serialNumbers ?? [])) {
       throw new Conflict("This posting reference has already been used for a different request.");
@@ -196,7 +198,7 @@ export function liveCatalog(db: Database, organizationId: string) {
     post: (input: z.infer<typeof newMovement>, actor: Actor) => db.transaction((tx) => postInventoryMovement(tx, actor, input)),
     history: () => db.select({
       id: movement.id, code: item.code, item: item.name, action: movement.kind,
-      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference, workflowEvidence: linkedToWorkflow,
+      quantity: movement.quantity, postingDate: movement.postingDate, reference: movement.reference, notes: movement.notes, workflowEvidence: linkedToWorkflow,
     }).from(movement).innerJoin(item, and(scope(item), eq(item.id, movement.itemId))).where(scope(movement))
       .orderBy(desc(movement.createdAt)).limit(50),
     events: () => db.select({

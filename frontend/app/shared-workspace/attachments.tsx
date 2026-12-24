@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Dialog, Empty, Field, fieldClass, primary } from "../prototype/ui";
+import { ImagePlus, X } from "lucide-react";
+import { Dialog, Empty, Field, fieldClass, primary, secondary, PhotoPreview } from "../prototype/ui";
 
 export type AttachmentRecord = { type: "item" | "movement" | "asset" | "handover" | "return" | "goods_receipt" | "lifecycle_event"; id: string; title: string };
 export type PendingAttachment = { id: string; file: File };
@@ -33,6 +34,48 @@ export async function uploadAttachment(target: AttachmentRecord, pending: Pendin
     headers: { "Content-Type": file.type, "X-Attachment-Id": id, "X-Filename": encodeURIComponent(file.name) },
   });
   await body(response);
+}
+
+export function EntryAttachment({ label, pdf = true }: { label: string; pdf?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File>();
+  const [error, setError] = useState("");
+  const types = ["image/jpeg", "image/png", "image/webp", ...(pdf ? ["application/pdf"] : [])];
+  useEffect(() => {
+    const form = input.current?.form;
+    function reset() { setFile(undefined); setError(""); }
+    form?.addEventListener("reset", reset);
+    return () => form?.removeEventListener("reset", reset);
+  }, []);
+
+  function remove() {
+    if (input.current) input.current.value = "";
+    setFile(undefined);
+    setError("");
+  }
+
+  return <div className="grid gap-2 rounded-xl border border-dashed border-line bg-canvas p-4">
+    <label className={secondary + " w-fit cursor-pointer focus-within:ring-2 focus-within:ring-brand"}>
+      <ImagePlus className="size-4" aria-hidden="true" /> {pdf ? "Add photo or PDF" : "Add photo"}
+      <input ref={input} type="file" aria-label={label} name="attachment" accept={types.join(",")} className="sr-only"
+        onChange={(event) => {
+          const chosen = event.target.files?.[0];
+          if (chosen && (!types.includes(chosen.type) || chosen.size < 1 || chosen.size > 5 * 1024 * 1024)) {
+            remove();
+            setError("Choose a supported file up to 5 MB.");
+            return;
+          }
+          setError("");
+          setFile(chosen);
+        }} />
+    </label>
+    <p className="text-xs text-muted">JPG, PNG, WebP{pdf && " or PDF"} up to 5 MB.</p>
+    {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    {file && (file.type === "application/pdf" ?
+      <div className="flex items-center gap-2 text-sm wrap-break-word">{file.name}
+        <button type="button" aria-label={"Remove " + file.name} onClick={remove}><X className="size-4" /></button>
+      </div> : <ul className="max-w-40"><PhotoPreview photo={{ file, id: file.name }} remove={remove} /></ul>)}
+  </div>;
 }
 
 export function SharedAttachments({ target, canUpload, initial, onClose }: {

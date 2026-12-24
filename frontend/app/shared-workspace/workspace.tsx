@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
+import { EntryAttachment, SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { matchesQuery } from "../prototype/search";
 import { categoryPath, mainCategories } from "../prototype/categories";
@@ -22,7 +22,7 @@ import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type Ca
 import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
-import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Badge, card, Dialog, Empty, Field, fieldClass, formFooter, primary, secondary } from "../prototype/ui";
 
 const movementLabels: Record<string, string> = {
   receipt: "Receipt", consumable_issue: "Consumable issue", asset_assignment: "Asset handover", return_good: "Good return",
@@ -39,7 +39,7 @@ type Session = Account & { organizationId: string; organizationName: string; rol
 type Category = InventoryCategory;
 type Item = CatalogueItem;
 type ItemPage = { rows: Item[]; page: number; hasMore: boolean };
-type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string; workflowEvidence?: boolean };
+type Movement = { id: string; code: string; item: string; action: string; quantity: number; postingDate: string; reference: string; notes: string | null; workflowEvidence?: boolean };
 type AuditEvent = { id: string; action: string; actor: string; subjectId: string; createdAt: string };
 type Data = { items: ItemPage; categories: Category[]; movements: Movement[]; accounts: Account[]; audit: AuditEvent[]; attachments: boolean; valuation: SharedValue[]; organization: Organization; directory?: RoleDirectory };
 
@@ -50,6 +50,8 @@ function formValues(event: FormEvent<HTMLFormElement>) {
 
 export function SharedWorkspace() {
   const [view, setView] = useState<Screen>("dashboard");
+  const [inSettings, setInSettings] = useState(false);
+  const [createUser, setCreateUser] = useState(false);
   const [preview, setPreview] = useState(false);
   const [clearanceEmployee, setClearanceEmployee] = useState<string>();
   const [account, setAccount] = useState<Session>();
@@ -57,6 +59,7 @@ export function SharedWorkspace() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [stockError, setStockError] = useState("");
   const [stockItem, setStockItem] = useState<Item>();
   const stockKind = view === "issue" ? "consumable_issue" : "receipt";
   const [assetsRefresh, setAssetsRefresh] = useState(0);
@@ -74,6 +77,9 @@ export function SharedWorkspace() {
     setAccount(undefined);
     setData(undefined);
     setView("dashboard");
+    setInSettings(false);
+    setCreateUser(false);
+    setStockError("");
     setPreview(false);
     setCatalogueFilter(emptyCatalogueFilter);
     setCatalogueQuery("");
@@ -205,11 +211,16 @@ export function SharedWorkspace() {
 
   function postStock(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
+    setStockError("");
     const { attachment, price, currency, serials, locationId, supplierReference, warrantyUntil, ...values } = formValues(event);
     if (!account) return;
     let cost: ReturnType<typeof unitCost> = {};
     try { cost = unitCost(price, currency); }
-    catch (error) { failure(error); return; }
+    catch (error) {
+      setStockError(error instanceof Error ? error.message : "Check the unit cost and currency.");
+      form.querySelector<HTMLInputElement>(price ? "[name=currency]" : "[name=price]")?.focus();
+      return;
+    }
     const serialNumbers = String(serials ?? "").split(/\r?\n/).map((serial) => serial.trim()).filter(Boolean);
     const body = { ...values, ...cost, quantity: Number(values.quantity),
       locationId: locationId || undefined, supplierReference: supplierReference || undefined, warrantyUntil: warrantyUntil || undefined,
@@ -297,7 +308,7 @@ export function SharedWorkspace() {
 
   const serialReceipt = stockKind === "receipt" && stockItem?.serialized;
   const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
-    && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.postingDate, movementLabels[movement.action])) ?? [];
+    && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.notes ?? "", movement.postingDate, movementLabels[movement.action])) ?? [];
   const canRead = account?.permissions.includes("inventory.read");
   const canEditCatalogue = account?.permissions.includes("catalogue.write");
   function refreshPostedInventory() {
@@ -319,10 +330,13 @@ export function SharedWorkspace() {
   const canManageEmployees = account?.permissions.includes("employee.manage");
   const feedback = <>
         {error && <p role="alert" className="rounded-lg bg-danger-bg p-3 text-sm text-danger">{error}</p>}
-        {notice && <p role="status" className="rounded-lg bg-success-bg p-3 text-sm text-success">{notice}</p>}
+        {notice && <p key={notice} role="status" className="motion-safe:animate-confirm rounded-lg bg-success-bg p-3 text-sm text-success">{notice}</p>}
 
   </>;
-  function navigate(next: Screen) {
+  function navigate(next: Screen, settings = next === "settings", create = false) {
+    setStockError("");
+    setInSettings(settings);
+    setCreateUser(create);
     setView(next);
     setPreview(false);
     setError(""); setNotice("");
@@ -345,7 +359,7 @@ export function SharedWorkspace() {
           </form>
 
         <Link href="/" className="justify-self-center text-sm font-semibold text-sidebar-text hover:text-white hover:underline">Demo workspace</Link>
-      </main> : data && <SharedShell user={account} view={view} preview={preview} navigate={navigate} busy={busy}
+      </main> : data && <SharedShell user={account} view={view} inSettings={inSettings} preview={preview} navigate={navigate} busy={busy}
         onExpired={expireSession} openItem={openItem} signOut={() => void run(async () => {
           await request("/session", "DELETE", {});
           expireSession();
@@ -360,64 +374,53 @@ export function SharedWorkspace() {
             <button className={secondary} onClick={() => navigate("settings")}>Workspace settings</button>
           </section>
         </>}
-        {view === "settings" && <>
-          {(canRead || canReadEmployees || canReadProcurement) && <section className={card + " grid gap-3 p-5"} aria-label="Master data">
-            <h2 className="text-lg font-extrabold">Master data</h2>
-            <div className="flex flex-wrap gap-2">
-              {canRead && <><button className={secondary} onClick={() => navigate("categories")}>Manage main categories</button>
-                <button className={secondary} onClick={() => navigate("subcategories")}>Manage subcategories</button>
-                <button className={secondary} onClick={() => navigate("inventory")}>Inventory items</button></>}
-              {canReadEmployees && <><button className={secondary} onClick={() => navigate("departments")}>Departments</button>
-                <button className={secondary} onClick={() => navigate("designations")}>Designations</button>
-                <button className={secondary} onClick={() => navigate("employees")}>Employee profiles</button></>}
-              {canReadProcurement && <button className={secondary} onClick={() => navigate("suppliers")}>Supplier records</button>}
-            </div>
-          </section>}
-          <OrganizationSettings organization={data.organization} editable={account.permissions.includes("organization.manage")} busy={busy} save={saveSettings} />
-          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-                {data.directory && <section className={card + " p-5"}>
-                  <h2 className="mb-3 text-lg font-bold">User accounts</h2>
-                  <details className="mb-3 rounded-xl border border-line p-4">
-                    <summary className="cursor-pointer font-bold text-brand">Create user</summary>
-                    <form aria-label="Create user" className="mt-4 grid gap-3" onSubmit={async (event) => {
-                      const form = event.currentTarget;
-                      const body = formValues(event);
-                      if (await saveSettings("/accounts", "POST", body, "User created.")) form.reset();
-                    }}>
-                      <Field label="Display name"><input className={fieldClass} name="displayName" maxLength={100} required /></Field>
-                      <Field label="User email"><input className={fieldClass} name="email" type="email" maxLength={254} autoComplete="off" required /></Field>
-                      <Field label="User role"><select className={fieldClass} name="role" defaultValue="viewer">
-                        {data.directory.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
-                      </select></Field>
-                      <Field label="Initial password"><input className={fieldClass} name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></Field>
-                      <p className="text-xs text-muted">Use at least 15 characters. Share the password privately with the user.</p>
-                      <button className={primary} disabled={busy}>Create user</button>
-                    </form>
-                  </details>
-                  <ul className="divide-y divide-line">
-                    {data.accounts.map((user) => <li className="py-3" key={user.id}>
-                      <form className="flex flex-wrap items-center justify-between gap-2" onSubmit={(event) => changeRole(event, user.id)}>
-                        <div><p className="text-sm font-semibold">{user.displayName}</p><p className="text-xs text-muted">{user.email}</p></div>
-                        {user.id === account.id ? <Badge>{account.roleName}</Badge> : <div className="flex items-center gap-2">
-                          <select aria-label={"Role for " + user.displayName} name="role" className={fieldClass} defaultValue={user.role} key={user.role}>
-                            {data.directory?.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
-                          </select>
-                          <button className={secondary} disabled={busy}>Save role</button>
-                        </div>}
-                      </form>
-                    </li>)}
-                  </ul>
-                </section>}
-
-                {account.permissions.includes("audit.read") && <section className={card + " overflow-hidden"}>
-                  <h2 className="p-5 text-lg font-bold">Server audit history</h2>
-                  <Table name="Server audit history" headers={["Action", "Actor", "Time"]}
-                    rows={data.audit.map((event) => [event.action, event.actor, new Date(event.createdAt).toLocaleString()])} />
-                </section>}
-
-          </div>
-          {data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
-        </>}
+        {view === "settings" && <OrganizationSettings organization={data.organization} editable={account.permissions.includes("organization.manage")} busy={busy} save={saveSettings} />}
+        {view === "users" && data.directory && <section className={card + " p-5"}>
+          <h2 className="mb-3 text-lg font-bold">User accounts</h2>
+          <details open={createUser} onToggle={(event) => setCreateUser(event.currentTarget.open)} className="mb-3 rounded-xl border border-line p-4">
+            <summary className="cursor-pointer font-bold text-brand">Create user</summary>
+            <form aria-label="Create user" className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={async (event) => {
+              const form = event.currentTarget;
+              const body = formValues(event);
+              if (await saveSettings("/accounts", "POST", body, "User created.")) form.reset();
+            }}>
+              <Field label="Display name"><input autoFocus={createUser} className={fieldClass} name="displayName" maxLength={100} required /></Field>
+              <Field label="User email"><input className={fieldClass} name="email" type="email" maxLength={254} autoComplete="off" required /></Field>
+              <Field label="User role"><select className={fieldClass} name="role" defaultValue="viewer">
+                {data.directory.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+              </select></Field>
+              <Field label="Initial password"><input className={fieldClass} name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></Field>
+              <p className="text-xs text-muted sm:col-span-2">Use at least 15 characters. Share the password privately with the user.</p>
+              <footer className={formFooter + " sm:col-span-2"}>
+                <button type="button" className={secondary} disabled={busy} onClick={(event) => {
+                  event.currentTarget.form?.reset();
+                  setCreateUser(false);
+                  setError("");
+                }}>Cancel</button>
+                <button className={primary} disabled={busy}>Create user</button>
+              </footer>
+            </form>
+          </details>
+          <ul className="divide-y divide-line">
+            {data.accounts.map((user) => <li className="py-3" key={user.id}>
+              <form className="flex flex-wrap items-center justify-between gap-2" onSubmit={(event) => changeRole(event, user.id)}>
+                <div className="min-w-0 wrap-break-word"><p className="text-sm font-semibold">{user.displayName}</p><p className="text-xs wrap-break-word text-muted">{user.email}</p></div>
+                {user.id === account.id ? <Badge>{account.roleName}</Badge> : <div className="flex min-w-0 items-center gap-2">
+                  <select aria-label={"Role for " + user.displayName} name="role" className={fieldClass} defaultValue={user.role} key={user.role}>
+                    {data.directory?.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+                  </select>
+                  <button className={secondary + " shrink-0"} disabled={busy}>Save role</button>
+                </div>}
+              </form>
+            </li>)}
+          </ul>
+        </section>}
+        {view === "audit" && account.permissions.includes("audit.read") && <section className={card + " overflow-hidden"}>
+          <h2 className="p-5 text-lg font-bold">Server audit history</h2>
+          <Table name="Server audit history" headers={["Action", "Actor", "Time"]}
+            rows={data.audit.map((event) => [event.action, event.actor, new Date(event.createdAt).toLocaleString()])} />
+        </section>}
+        {view === "roles" && data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
         {canReadEmployees && (view === "employees" || view === "departments" || view === "designations") &&
           <EmployeeDirectory key={view} initialTab={view} canManage={Boolean(canManageEmployees)} onExpired={expireSession}
             onClearance={canReadHandovers ? (id) => { navigate("assign"); setClearanceEmployee(id); } : undefined} />}
@@ -533,32 +536,44 @@ export function SharedWorkspace() {
             </section>
 
         </>}
-        {canPostStock && stockPage && <form onSubmit={postStock} aria-labelledby="post-shared-stock" key={view} className={card + " grid content-start gap-3 p-5"}>
-          <h2 id="post-shared-stock" className="text-lg font-extrabold tracking-tight">Post stock movement</h2>
-          <WorkflowPicker<Item> endpoint={view === "issue" ? "/items?kind=consumable" : "/items"} label="Inventory item"
-            format={(item) => item.name + " · " + item.code} selected={stockItem} pick={setStockItem} onExpired={expireSession} />
-          <input type="hidden" name="itemId" value={stockItem?.id ?? ""} />
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input type="hidden" name="kind" value={stockKind} />
-            <Field label="Quantity"><input className={fieldClass} name="quantity" type="number" min="1" max={serialReceipt ? 100 : 100000} defaultValue="1" required /></Field>
-            <Field label="Posting date"><input className={fieldClass} name="postingDate" type="date" defaultValue={dateKey()} required /></Field>
-            <Field label="Reference"><input className={fieldClass} name="reference" maxLength={100} required /></Field>
-          </div>
-          {serialReceipt && <Field label="Serial numbers"><textarea name="serials" className={fieldClass} rows={4} required placeholder="One serial number per received unit" /></Field>}
-          {stockKind === "receipt" && <div className="grid gap-2 sm:grid-cols-2">
+        {canPostStock && stockPage && <form onSubmit={postStock} aria-labelledby="post-shared-stock" key={view} className={card + " grid content-start gap-5 px-5 pt-5"}>
+          <h2 id="post-shared-stock" className="sr-only">Post stock movement</h2>
+          <fieldset disabled={busy} className="grid min-w-0 gap-3">
+            <legend className="mb-3 text-lg font-bold">Item and quantity</legend>
+            <WorkflowPicker<Item> endpoint={view === "issue" ? "/items?kind=consumable" : "/items"} label="Inventory item"
+              format={(item) => item.name + " · " + item.code} selected={stockItem} pick={setStockItem} onExpired={expireSession} />
+            <input type="hidden" name="itemId" value={stockItem?.id ?? ""} />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <input type="hidden" name="kind" value={stockKind} />
+              <Field label="Quantity"><input className={fieldClass} name="quantity" type="number" min="1" max={serialReceipt ? 100 : 100000} defaultValue="1" required /></Field>
+              <Field label="Posting date"><input className={fieldClass} name="postingDate" type="date" defaultValue={dateKey()} required /></Field>
+              <div className="sm:col-span-2 lg:col-span-1"><Field label="Reference"><input className={fieldClass} name="reference" maxLength={100} required /></Field></div>
+            </div>
+            {serialReceipt && <Field label="Serial numbers"><textarea name="serials" className={fieldClass} rows={4} required placeholder="One serial number per received unit" /></Field>}
+          </fieldset>
+          {stockKind === "receipt" && <fieldset disabled={busy} className="grid min-w-0 gap-3 border-t border-line pt-4 sm:grid-cols-2" onChange={() => setStockError("")}>
+            <legend className="pr-3 font-bold">Supplier and cost</legend>
             <Field label="Receipt unit cost"><input className={fieldClass} type="number" name="price" min="0" max="99999999.99" step="0.01" /></Field>
             <Field label="Receipt currency"><input className={fieldClass} name="currency" maxLength={3} placeholder="e.g. PKR" /></Field>
+            {stockError && <p role="alert" className="text-sm text-danger sm:col-span-2">{stockError}</p>}
             <StorageLocationField locations={data.organization.locations} label="Receipt location" />
             <Field label="Supplier reference"><input className={fieldClass} name="supplierReference" maxLength={100} /></Field>
             {serialReceipt && <Field label="Warranty expiry"><input className={fieldClass} name="warrantyUntil" type="date" /></Field>}
-          </div>}
-          {data.attachments && canUpload && <Field label="Stock photo or PDF"><input className={fieldClass} name="attachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></Field>}
-          <button className={primary} disabled={busy || !stockItem}>Post movement</button>
+          </fieldset>}
+          <fieldset disabled={busy} className="grid min-w-0 gap-3 border-t border-line pt-4">
+            <legend className="pr-3 font-bold">{data.attachments && canUpload ? "Photos and notes" : "Notes"}</legend>
+            <Field label="Movement notes"><textarea name="notes" className={fieldClass} rows={2} maxLength={1000} /></Field>
+            {data.attachments && canUpload && <EntryAttachment label="Stock photo or PDF" />}
+          </fieldset>
+          <footer className={formFooter}>
+            <button type="button" className={secondary} disabled={busy} onClick={() => navigate("dashboard")}>Cancel</button>
+            <button className={primary} disabled={busy || !stockItem}>{busy ? "Posting…" : "Post movement"}</button>
+          </footer>
         </form>}
         {canRead && (stockPage || view === "dashboard") && (
           <section className={card + " overflow-hidden"}>
               <h2 className="px-5 pt-5 text-lg font-extrabold tracking-tight">Recent stock movements</h2>
-              <FilterToolbar search={<SearchField label="Search recent movements" placeholder="Search item or reference" value={movementQuery} onChange={setMovementQuery} />}
+              <FilterToolbar search={<SearchField label="Search recent movements" placeholder="Search item, reference or notes" value={movementQuery} onChange={setMovementQuery} />}
                 summary={movements.length + " of " + data.movements.length + " movements"}
                 onReset={movementQuery.trim() || movementType ? () => { setMovementQuery(""); setMovementType(""); } : undefined}
                 filters={<Field label="Movement type">
@@ -567,7 +582,7 @@ export function SharedWorkspace() {
                   </select>
                 </Field>} />
               <Table name="Recent stock movements" empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."} headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
-                rows={movements.map((movement) => [movement.item, movementLabels[movement.action] ?? movement.action, movement.quantity, movement.postingDate, movement.reference,
+                rows={movements.map((movement) => [movement.item, movementLabels[movement.action] ?? movement.action, movement.quantity, movement.postingDate, <div key="reference" className="min-w-32 wrap-break-word">{movement.reference}{movement.notes && <p className="mt-1 text-muted whitespace-pre-wrap">{movement.notes}</p>}</div>,
                   ...(data.attachments ? [movement.workflowEvidence ? "See source record" : <button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
                     onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
             </section>

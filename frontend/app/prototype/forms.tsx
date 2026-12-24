@@ -2,12 +2,12 @@ import { useState, type FormEvent } from "react";
 import { categoryPath } from "./categories";
 import { CategoryFields } from "./category-fields";
 import { entryFields, itemFields } from "./details";
-import { DetailsFields } from "./record-details";
+import { DetailsFields, DetailInput } from "./record-details";
 import {
   actions, balances, conditions, dateKey, maintenanceAvailable, maintenanceSources, nextCode, openQuantity,
   type Action, type Condition, type Entry, type EntryInput, type Item, type ItemInput, type Kind, type MaintenanceSource, type Photo, type Workspace,
 } from "./model";
-import { Badge, Field, fieldClass, PhotoPicker, primary, secondary } from "./ui";
+import { Badge, Field, fieldClass, formFooter, PhotoPicker, primary, secondary } from "./ui";
 
 function value(data: FormData, field: string) {
   return String(data.get(field) ?? "").trim();
@@ -15,7 +15,7 @@ function value(data: FormData, field: string) {
 
 function FormActions({ text, busy, onClose }: { text: string; busy: boolean; onClose: () => void }) {
   return (
-    <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+    <footer className={formFooter + " -mb-5 sm:-mb-6"}>
       <button type="button" className={secondary} onClick={onClose} disabled={busy}>Cancel</button>
       <button type="submit" className={primary} disabled={busy}>{busy ? "Saving…" : text}</button>
     </footer>
@@ -141,6 +141,7 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
   return (
     <form onSubmit={submit} className="grid gap-5">
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-base font-bold">Item and quantity</legend>
         <Field label={action === "return" ? "Assigned asset" : "Inventory item"}>
           <select autoFocus required value={selection} onChange={(event) => setSelection(event.target.value)} className={fieldClass}>
             <option value="" disabled>{action === "return" ? "Choose an open assignment" : "Choose an item"}</option>
@@ -216,30 +217,31 @@ export function EntryForm({ workspace, action, initialItem, busy, onSave, onClos
             </select>
           </Field>
         )}
-        {action === "inward" && (
-          <Field label="Purchase reference">
-            <input name="reference" className={fieldClass} maxLength={70} placeholder="Optional PO or invoice number" />
-          </Field>
-        )}
-        {action === "inward" && <>
-          <Field label="Unit cost">
-            <input type="number" min="0" max="99999999.99" step="0.01" name="detail-unitCost" className={fieldClass} />
-          </Field>
-          <Field label="Currency code"><input name="detail-currency" maxLength={3} placeholder="e.g. PKR" className={fieldClass} /></Field>
-        </>}
-        {action === "inward" && (
-          <Field label="Invoice PDF"><input name="invoiceFile" type="file" accept="application/pdf,.pdf" className={fieldClass} /></Field>
-        )}
-        <div className="sm:col-span-2">
-          <Field label="Notes">
-            <textarea name="notes" className={fieldClass + " resize-y"} rows={2} maxLength={500} />
-          </Field>
-        </div>
+      </fieldset>
+      {action === "inward" && <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-base font-bold">Supplier and cost</legend>
+        <Field label="Supplier name">
+          <DetailInput field={{ key: "supplier", label: "Supplier name" }} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
+        </Field>
+        <Field label="Purchase reference">
+          <input name="reference" className={fieldClass} maxLength={70} placeholder="Optional PO or invoice number" />
+        </Field>
+        <Field label="Unit cost">
+          <input type="number" min="0" max="99999999.99" step="0.01" name="detail-unitCost" className={fieldClass} />
+        </Field>
+        <Field label="Currency code"><input name="detail-currency" maxLength={3} placeholder="e.g. PKR" className={fieldClass} /></Field>
+        <Field label="Invoice PDF"><input name="invoiceFile" type="file" accept="application/pdf,.pdf" className={fieldClass} /></Field>
+      </fieldset>}
+      <fieldset disabled={busy} className="grid gap-3">
+        <legend className="mb-3 text-base font-bold">Photos and notes</legend>
+        <Field label="Notes">
+          <textarea name="notes" className={fieldClass + " resize-y"} rows={2} maxLength={500} />
+        </Field>
+        <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
       </fieldset>
       {selectedAssignment && <div><Badge>Remaining: {openQuantity(selectedAssignment, workspace.entries)}</Badge></div>}
       {selectedItem && action !== "inward" && <div><Badge>Available: {action === "maintenance" ? maintenanceAvailable(selectedItem, maintenanceSource, workspace.entries) : balances(selectedItem, workspace.entries).available}</Badge></div>}
-      <DetailsFields fields={action === "inward" ? entryFields.inward.filter((field) => field.key !== "unitCost" && field.key !== "currency") : entryFields[action]} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
-      <PhotoPicker photos={photos} onChange={setPhotos} busy={busy} />
+      <DetailsFields fields={action === "inward" ? entryFields.inward.filter((field) => field.key !== "unitCost" && field.key !== "currency" && field.key !== "supplier") : entryFields[action]} suppliers={workspace.suppliers?.map((supplier) => supplier.name)} />
       <FormActions text={"Post " + actions[action].name.toLowerCase()} busy={busy} onClose={onClose} />
     </form>
   );

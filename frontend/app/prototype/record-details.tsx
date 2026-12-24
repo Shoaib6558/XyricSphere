@@ -6,7 +6,7 @@ import { Field, fieldClass, secondary } from "./ui";
 
 type Row = { id: number; label: string; value: string };
 
-function DetailInput({ field, value, id, suppliers }: { field: DetailField; value?: string; id?: string; suppliers?: string[] }) {
+export function DetailInput({ field, value, id, suppliers }: { field: DetailField; value?: string; id?: string; suppliers?: string[] }) {
   const name = "detail-" + field.key;
   if (field.options) {
     return (
@@ -47,7 +47,7 @@ export function DetailsFields({ fields, details, expanded = false, suppliers }: 
   return (
     <details open={expanded || undefined} onInvalid={(event) => { event.currentTarget.open = true; }} className="group/details rounded-xl border border-line">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-xl bg-canvas px-4 py-3 text-sm font-semibold marker:hidden [&::-webkit-details-marker]:hidden">
-        Additional details <ChevronDown className="size-4 text-muted group-open/details:rotate-180" aria-hidden="true" />
+        Additional details <ChevronDown className="size-4 text-muted transition-transform duration-150 group-open/details:rotate-180" aria-hidden="true" />
       </summary>
       <div className="grid gap-4 p-4">
         <div className="grid gap-3 sm:grid-cols-2">

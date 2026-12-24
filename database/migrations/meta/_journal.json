@@ -71,6 +71,13 @@
       "when": 1798094080048,
       "tag": "0009_asset_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798111658421,
+      "tag": "0010_stock_movement_notes",
+      "breakpoints": true
     }
   ]
 }

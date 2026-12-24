@@ -221,9 +221,13 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   assert.equal(secondItem.code, "ITM-001");
   const stockBody = { idempotencyKey: randomUUID(), itemId: oldItem, kind: "receipt", quantity: 3, postingDate: "2026-01-02", reference: "Scoped test receipt" };
   await create(second, "/movements", stockBody, 409);
-  const movement = await create(first, "/movements", stockBody);
-  assert.equal((await create(first, "/movements", stockBody, 200)).id, movement.id);
+  await create(first, "/movements", { ...stockBody, notes: "a".repeat(1001) }, 400);
+  const movement = await create(first, "/movements", { ...stockBody, notes: "  Checked by receiving  " });
+  assert.equal((await list(first, "/movements")).find((row) => row.id === movement.id).notes, "Checked by receiving");
+  await create(first, "/movements", { ...stockBody, notes: "Changed" }, 409);
+  assert.equal((await create(first, "/movements", { ...stockBody, notes: "Checked by receiving" }, 200)).id, movement.id);
   await create(second, "/movements", { ...stockBody, itemId: secondItem.id });
+  assert.equal((await list(second, "/movements"))[0].notes, null);
   assert.equal((await list(first, "/items?search=Legacy")).rows[0].available, 10);
   assert.equal((await list(second, "/items")).rows[0].available, 3);
 

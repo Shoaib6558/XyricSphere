@@ -118,7 +118,7 @@ export function SharedReports({ categories, onPreview, onExpired }: {
         <strong className="text-sm text-muted">XyricSphere</strong>
       </div> : <>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div><h1 className="text-[2rem] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">Reports</h1>
+          <div><h1 className="text-[2rem] font-extrabold tracking-[-0.052em]">Reports</h1>
             <p className="mt-1.5 text-sm font-medium text-muted">Choose a report to preview its data, apply filters, and export the results.</p></div>
           <button className={secondary} onClick={() => setMenu(!menu)}><PanelLeftOpen className="size-4" />{menu ? "Hide report list" : "Show report list"}</button>
         </div>

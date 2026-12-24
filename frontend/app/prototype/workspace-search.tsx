@@ -1,15 +1,12 @@
 import { ArrowUpRight, Search } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { matchesQuery } from "./search";
 import { SearchField } from "./filter-controls";
 import type { Workspace } from "./model";
 import { searchWorkspace, type SearchTarget } from "./search";
 import { Dialog, Empty } from "./ui";
 
-export function WorkspaceSearch({ workspace, onSelect, onClose }: {
-  workspace: Workspace; onSelect: (target: SearchTarget) => void; onClose: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const groups = searchWorkspace(workspace, query);
+export function SearchResults({ children }: { children: ReactNode }) {
   const controls = useRef<HTMLDivElement>(null);
 
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -30,10 +27,21 @@ export function WorkspaceSearch({ workspace, onSelect, onClose }: {
     }
   }
 
+  return <div ref={controls} onKeyDown={handleKey}>{children}</div>;
+}
+
+export function WorkspaceSearch({ workspace, onSelect, onClose, receiveStock }: {
+  workspace: Workspace; onSelect: (target: SearchTarget) => void; onClose: () => void; receiveStock: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const groups = searchWorkspace(workspace, query);
+  const receive = query.trim() && matchesQuery(query, "Receive stock", "Stock inward", "Stock receipt");
   return (
     <Dialog title="Search workspace" onClose={onClose}>
-      <div ref={controls} onKeyDown={handleKey}>
-        <SearchField value={query} onChange={setQuery} label="Search all records" placeholder="Search by name, code, or reference" autoFocus fullWidth />
+      <SearchResults>
+        <SearchField value={query} onChange={setQuery} label="Search all records" placeholder="Find an action, record or report" autoFocus fullWidth />
+        {receive && <button type="button" data-search-result onClick={receiveStock}
+          className="mt-3 w-full rounded-lg p-3 text-left text-sm font-semibold hover:bg-canvas focus-visible:bg-tint">Receive stock</button>}
         {groups.length ? (
           <div aria-label="Search results" className="mt-4 grid gap-3">
             {groups.map((group) => (
@@ -56,13 +64,13 @@ export function WorkspaceSearch({ workspace, onSelect, onClose }: {
               </section>
             ))}
           </div>
-        ) : query.trim() ? <Empty>No records or reports match your search.</Empty> : (
+        ) : receive ? null : query.trim() ? <Empty>No records or reports match your search.</Empty> : (
           <div className="grid justify-items-center gap-2 px-3 py-7 text-center">
             <Search aria-hidden="true" className="size-5 text-brand" />
             <p className="text-sm text-muted">Find inventory, employees, suppliers, entries, categories, and reports.</p>
           </div>
         )}
-      </div>
+      </SearchResults>
     </Dialog>
   );
 }

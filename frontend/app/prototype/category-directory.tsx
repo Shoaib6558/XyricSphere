@@ -53,7 +53,7 @@ export function MainCategoryDirectory({ workspace, openInventory, addSubcategory
                       <strong className="block text-sm wrap-break-word">{root.name}</strong>
                       <span className="mt-0.5 block text-xs text-muted">{subcategoryCount(children.length)} · {itemCount(total)}</span>
                     </span>
-                    <ChevronDown className="size-4 shrink-0 text-muted group-open/category:rotate-180" aria-hidden="true" />
+                    <ChevronDown className="size-4 shrink-0 text-muted transition-transform duration-150 group-open/category:rotate-180" aria-hidden="true" />
                   </summary>
                   <div className="border-t border-line bg-canvas/55 px-4 py-4 sm:px-5 sm:pl-17">
                     <div className="flex flex-wrap items-center gap-2">

@@ -71,6 +71,8 @@ The session response includes `organizationId`, `organizationName`, `roleName`, 
 
 Item profiles can include `serialized`, `sku`, `unit`, `brand`, `model`, `description`, `minimumStock`, and `locationId`. Use `archived=true` to list archived catalogue records. Serial tracking is available for fixed assets and can be changed before stock has been posted. Serial receipts require an array of unique `serialNumbers` matching the posted quantity. Optional receipt fields include `locationId`, `supplierReference` and ISO `warrantyUntil`. Exact retries preserve the original units even if the serials arrive in a different order.
 
+Stock movements accept optional plain-text notes up to 1,000 characters. The API trims surrounding whitespace, treats blank notes as absent and includes notes in retry comparisons. The latest movements list returns the note or null. Apply migration 0010 before starting the updated API.
+
 Stock movement kinds are `receipt` and `consumable_issue`. Receipts can include `unitCostMinor` and `currency` together. The latest priced receipt sets the reference cost, with the catalogue unit cost as fallback. A new stock posting returns HTTP 201. An exact retry returns HTTP 200 with the original record. Insufficient stock and mismatched retries return HTTP 409. A rejected request returns a problem JSON response with `status` and `title`.
 
 ### Employee directory

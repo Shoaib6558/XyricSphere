@@ -162,7 +162,7 @@ export function Reports({ workspace, report, initialEmployee = "" }: {
     <section className={card} aria-labelledby="report-title">
       <div className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-6">
         <div>
-          <h1 id="report-title" className="text-[1.8rem] leading-tight font-extrabold tracking-[-0.045em] sm:text-[2.25rem]">{reports[report]}</h1>
+          <h1 id="report-title" className="text-[1.8rem] leading-tight font-extrabold tracking-[-0.045em] sm:text-[2rem]">{reports[report]}</h1>
           <p className="mt-1.5 text-sm font-medium text-muted">
             {isStock ? (filter.asOf ? "Stock as of " + formatDate(filter.asOf) : "Current stock snapshot")
               : filter.from && filter.to ? formatDate(filter.from) + " – " + formatDate(filter.to)

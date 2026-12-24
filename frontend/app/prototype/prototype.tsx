@@ -4,7 +4,7 @@ import {
   ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Camera, ChartNoAxesColumnIncreasing, ClipboardList, RotateCcw, Wrench,
   Check, ChevronRight, Menu, PanelLeftOpen, Plus, Search, Upload,
 } from "lucide-react";
-import { Brand, Navigation, navigation, navigationItems, type View } from "./navigation";
+import { Brand, Navigation, Sidebar, navigation, navigationItems, type View } from "./navigation";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { categoryPath, createCategory, mainCategories } from "./categories";
@@ -354,16 +354,14 @@ export function Prototype() {
   const displayError = error ? <p role="alert" className="mb-4 rounded-lg bg-danger-bg px-4 py-2.5 text-sm text-danger">{error}</p> : null;
 
   return (
-    <div className={preview ? "min-h-dvh" : "min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]"}>
+    <div className={preview ? "min-h-dvh" : "min-h-dvh lg:grid lg:grid-cols-[auto_minmax(0,1fr)]"}>
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-surface focus:p-3">Skip to content</a>
-      {!preview && <aside data-no-print className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
-        <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand onDark /></div>
-        <div className="flex-1 px-3 py-5"><Navigation groups={navigation} view={view} onNavigate={navigate} /></div>
-        <div className="mx-3 mb-4 flex items-center gap-2.5 rounded-lg border border-sidebar-active bg-navy px-3 py-3">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-xs font-bold text-white">XS</span>
-          <div><p className="text-xs font-semibold">Demo workspace</p><p className="mt-1 text-[11px] text-sidebar-text">HR &amp; Administration</p></div>
+      {!preview && <Sidebar groups={navigation} view={view} onNavigate={navigate} profile={
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-active font-bold text-white">XS</span>
+          <div><p className="font-semibold">Demo workspace</p><p className="mt-1 text-sidebar-text">HR &amp; Administration</p></div>
         </div>
-      </aside>}
+      } />}
       <div className="min-w-0">
         {preview ? (
           <header data-no-print className="sticky top-0 z-20 flex min-h-[65px] items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-8">
@@ -409,7 +407,7 @@ export function Prototype() {
             className={"mx-auto w-full min-w-0 px-4 pt-6 pb-10 outline-none sm:px-6 lg:pt-7 " + (preview ? "lg:px-8" : "max-w-[96rem] lg:px-7")}>
             {!preview && <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h1 className="text-[1.85rem] leading-[1.12] font-extrabold tracking-[-0.052em] sm:text-[2.4rem]">{title}</h1>
+                <h1 className="text-[1.85rem] leading-[1.12] font-extrabold tracking-[-0.052em] sm:text-[2rem]">{title}</h1>
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium text-muted">{summary}</p>
               </div>
               <div data-no-print className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -477,13 +475,13 @@ export function Prototype() {
       )}
 
       {overlay?.type === "navigation" && (
-        <Dialog key="navigation" title="Navigate workspace" onClose={() => show()}>
+        <Dialog key="navigation" title="Navigate workspace" placement="left" onClose={() => show()}>
           <Navigation groups={navigation} view={view} onNavigate={navigate} mobile />
         </Dialog>
       )}
 
       {workspace && overlay?.type === "workspaceSearch" && (
-        <WorkspaceSearch workspace={workspace} onSelect={openSearchTarget} onClose={() => show()} />
+        <WorkspaceSearch workspace={workspace} receiveStock={() => show({ type: "entryForm", action: "inward" })} onSelect={openSearchTarget} onClose={() => show()} />
       )}
 
       {workspace && overlay?.type === "new" && (
@@ -675,7 +673,7 @@ export function Prototype() {
       )}
 
       <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-30 max-w-[calc(100%-2rem)]">
-        {notice && <p className="flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold shadow-lg"><Check className="size-4 text-success" />{notice}</p>}
+        {notice && <p key={notice} className="motion-safe:animate-confirm flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold shadow-lg"><Check className="size-4 text-success" />{notice}</p>}
       </div>
     </div>
   );

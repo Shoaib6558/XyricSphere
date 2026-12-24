@@ -119,6 +119,7 @@ export const stockMovements = pgTable("stock_movements", {
   reference: text().notNull(),
   locationId: uuid(),
   supplierReference: text(),
+  notes: text(),
   warrantyUntil: date(),
   unitCostMinor: bigint({ mode: "number" }),
   currency: text(),
@@ -132,6 +133,7 @@ export const stockMovements = pgTable("stock_movements", {
   scopeReference("stock_item_scope_fk", table.organizationId, table.itemId, inventoryItems),
   scopeReference("stock_actor_scope_fk", table.organizationId, table.actorId, accounts),
   index("stock_movements_item_idx").on(table.organizationId, table.itemId),
+  check("stock_movement_notes_length", sql.raw("char_length(notes) <= 1000")),
   check("stock_movement_positive_quantity", sql.raw("quantity > 0")),
   check("stock_movement_paired_unit_cost", sql.raw('("unitCostMinor" IS NULL AND currency IS NULL) OR (kind = \'receipt\' AND "unitCostMinor" IS NOT NULL AND "unitCostMinor" BETWEEN 0 AND 9999999999 AND currency IS NOT NULL AND currency ~ \'^[A-Z]{3}$\')')),
 ]);

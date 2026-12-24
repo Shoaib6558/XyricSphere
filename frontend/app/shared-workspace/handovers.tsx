@@ -140,7 +140,7 @@ export function Handovers({ initialPanel = "handovers", editable, consumables, p
     </div>}
     {dialogOpen && <Dialog title={create ? "New handover" : detail?.code ?? "Equipment handover"} description={detail?.employeeName} onClose={close}>
       {flash}
-      {create ? <HandoverForm busy={busy} photos={photos} consumables={consumables} onExpired={onExpired} submit={post} /> : detail && (
+      {create ? <HandoverForm busy={busy} photos={photos} consumables={consumables} onExpired={onExpired} submit={post} cancel={close} /> : detail && (
         <div className="grid gap-4">
           <p className="text-sm">{detail.employeeCode} · {detail.department} · {detail.postingDate} · Issued by {detail.actor}</p>
           {detail.expectedReturnDate && <p className="text-sm">Expected return {detail.expectedReturnDate}</p>}
@@ -157,7 +157,7 @@ export function Handovers({ initialPanel = "handovers", editable, consumables, p
               <span className="block text-muted">{line.quantity} issued · {line.returnable ? line.outstanding + " outstanding" : "Consumable · no return"}</span>
             </li>)}
           </ul>
-          {showReturn && openLines && editable && <ReturnForm key={detail.id + ":" + detail.returns.length} handover={detail} photos={photos} busy={busy} submit={post} />}
+          {showReturn && openLines && editable && <ReturnForm key={detail.id + ":" + detail.returns.length} handover={detail} photos={photos} busy={busy} submit={post} cancel={() => setShowReturn(false)} />}
           {detail.returns.length > 0 && <section aria-label="Return history">
             <h3 className="font-bold">Return history</h3>
             <ul className="mt-2 divide-y divide-line rounded-xl border border-line px-4">{detail.returns.map((returned) => <li key={returned.id} className="grid gap-1 py-3 text-sm">
