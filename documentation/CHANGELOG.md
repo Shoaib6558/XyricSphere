@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a loopback-only private staging stack and an acceptance rehearsal through the real Nginx proxy.
+
 - Added a paired database and private object-store restore rehearsal and verified attachment checksums before download.
 
 - Added serialized asset maintenance, loss, recovery, disposal, evidence, and straight-line depreciation reports.

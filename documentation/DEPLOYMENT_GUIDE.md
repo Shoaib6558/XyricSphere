@@ -23,7 +23,7 @@ Run `docker compose down` to stop the application and retain the PostgreSQL volu
 flowchart LR
   USERS[Authorized users] -->|HTTPS| PROXY[Nginx or Traefik]
   PROXY --> WEB[Next.js]
-  WEB -->|Internal same-origin rewrite| BACKEND[Express API]
+  PROXY -->|Same-origin API requests| BACKEND[Express API]
   BACKEND --> DATA[(Dedicated PostgreSQL)]
   BACKEND --> CACHE[(Dedicated Redis)]
   BACKEND --> FILES[(Private S3-compatible storage)]
@@ -39,6 +39,31 @@ flowchart LR
 - Automate database and object backups. Store encrypted backups in a separate failure domain and restrict restore access. Agree retention, recovery point and recovery time objectives before release.
 - Restore into isolated services, recover database metadata and private object versions from a consistent recovery point, check migration version, reconcile ledger balances, and read representative attachments through the restored app. Record recovery time before approving a release.
 - Run migrations as a controlled pre-release step. Use a compatible application rollback or a reviewed forward fix. Use database restore only through the recovery procedure with an approved cutoff.
+
+## Private staging with Docker Compose
+
+Use [the staging Compose file](../deployment/compose.staging.yml) to run the release image with Nginx, Next.js, Express, PostgreSQL, and Redis. The frontend and proxy share the backend network namespace so the same-host Nginx template can reach both loopback listeners. The only published port is the HTTPS ingress, bound to host loopback. PostgreSQL and Redis stay on the internal network.
+
+Use a dedicated ignored environment file and a trusted TLS certificate matching the hostname in the staging origin. Set these values before launching the stack.
+
+| Setting | Value |
+| --- | --- |
+| `XYRIC_STAGING_IMAGE` | The release image tag or digest. Build local images with `--build-arg XYRIC_API_ORIGIN=http://127.0.0.1:4100`. |
+| `XYRIC_STAGING_PORT` | The host HTTPS loopback port. Defaults to `13113`. |
+| `XYRIC_WEB_ORIGIN` | The exact HTTPS origin used by the browser, including the port when applicable. |
+| `XYRIC_STAGING_PROXY_CONFIG` | Path to the Nginx template rendered with the staging hostname in place of `XYRIC_HOST`. |
+| `XYRIC_STAGING_TLS_DIR` | Directory containing the matching `fullchain.pem` and `privkey.pem`. |
+| `XYRIC_POSTGRES_PASSWORD`, `XYRIC_SESSION_SECRET` | Dedicated database and session secrets for staging. Use a URL-safe database password. |
+| `XYRIC_S3_*` | The [private object-storage settings](shared-workspace.md) for the approved staging bucket. |
+
+From the repository root, set `$stageEnv` to the staging environment file and run the following. Keep the Compose project name distinct from development and production.
+
+```powershell
+docker compose --project-name xyric-staging --project-directory . --env-file $stageEnv -f deployment/compose.staging.yml config --quiet
+docker compose --project-name xyric-staging --project-directory . --env-file $stageEnv -f deployment/compose.staging.yml up --detach --wait
+```
+
+The migration service finishes before the API starts. Use the same Compose arguments with `down` to stop staging while retaining its PostgreSQL volume. For a clean rehearsal without existing data, [verify-staging.ps1](../scripts/verify-staging.ps1) builds and starts a disposable stack, verifies TLS against its generated certificate, posts synthetic stock, checks a protected report, and recreates the application containers to verify persistence. It removes its own temporary data at the end. Pass `-RollbackImage` with a locally available previous release image to rehearse rollback and reapplying the candidate. The test retains the staged PostgreSQL schema and stock through both image switches.
 
 ## HTTPS template and release rehearsal
 

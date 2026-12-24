@@ -48,6 +48,8 @@ Use `powershell -NoProfile -File scripts/verify-release.ps1` from a developer ch
 
 Use `-ObjectStoreImage $minioImage` to include the paired database and attachment restore. The script uses two disposable HTTPS MinIO instances and reconciles the restored attachment through the normal API. For target staging, record the database snapshot cutoff, the matching bucket recovery point, and the measured recovery time.
 
+For an isolated rehearsal with the actual Nginx staging topology, run `powershell -NoProfile -File scripts/verify-staging.ps1`. The script uses loopback port `13113` by default and accepts `-Port` when that port is in use. It verifies trusted HTTPS, the secure browser-session contract, protected API and reports, and stock persistence after the application containers are recreated.
+
 ## Production release checklist
 
 - Verify login, session protection, role enforcement, request validation, and audit history for each workflow moved into the shared workspace.
