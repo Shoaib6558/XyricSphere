@@ -58,7 +58,7 @@ test("the shared workspace supports organization and employee setup and enforces
   const page = await signIn(admin, { width: 1440, height: 920 });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await page.getByRole("region", { name: "Workspace totals" }).getByRole("button", { name: /Inventory items/ }).click();
-  await page.getByRole("region", { name: "Catalogue" }).waitFor();
+  await page.getByRole("region", { name: "Products" }).waitFor();
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("dialog", { name: "My account" }).getByText(admin).waitFor();
   await page.keyboard.press("Escape");
@@ -162,15 +162,60 @@ test("the shared workspace supports organization and employee setup and enforces
   await page.setViewportSize({ width: 1440, height: 920 });
 
   await nav.getByRole("button", { name: "Inventory", exact: true }).click();
-  await page.getByText("New inventory item", { exact: true }).click();
-  const itemForm = page.getByRole("form", { name: "Add catalogue item" });
-  await itemForm.getByLabel("Item name").fill("Browser serialized equipment");
+  const products = page.getByRole("region", { name: "Products" });
+  await products.getByText("No products yet.").waitFor();
+  const productSearch = products.getByRole("searchbox", { name: "Search products" });
+  await productSearch.fill("no matching records");
+  await products.getByRole("button", { name: "Search", exact: true }).click();
+  await products.getByText("No products match your filters.").waitFor();
+  const add = products.getByRole("button", { name: "Add new", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Add new product" });
+  await add.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await add.click();
+  const itemForm = dialog.getByRole("form", { name: "Add new product" });
+  const submit = itemForm.getByRole("button", { name: "Create product" });
+  const name = itemForm.getByLabel("Product name");
+  const requiredMarker = await itemForm.locator("[data-field]:has(input[name=name]) > label").evaluate(
+    (label) => getComputedStyle(label, "::after").content,
+  );
+  assert.match(requiredMarker, /\*/);
+  await submit.click();
+  assert.equal(await name.getAttribute("aria-invalid"), "true");
+  assert.equal(await itemForm.getByLabel("Main category").getAttribute("aria-invalid"), "true");
+  await name.fill("   ");
+  await submit.click();
+  assert.equal(await name.getAttribute("aria-invalid"), "true");
+  await name.fill("Browser serialized equipment");
   await itemForm.getByLabel("Main category").selectOption({ label: "IT Equipment" });
   await itemForm.getByLabel("Tracking type").selectOption("serialized");
   await itemForm.getByLabel("Minimum stock").fill("10");
-  await itemForm.getByRole("button", { name: "Add item", exact: true }).click();
-  await page.getByText("Inventory item created.").waitFor();
-  const catalogue = page.getByRole("table", { name: "Shared catalogue" });
+  await itemForm.getByLabel("Purchase price per unit").fill("10.25");
+  await submit.click();
+  assert.equal(await itemForm.getByLabel("Currency code").getAttribute("aria-invalid"), "true");
+  await itemForm.getByLabel("Currency code").fill("PKR");
+  await itemForm.getByText("Item details", { exact: true }).click();
+  await itemForm.getByLabel("SKU").fill("EQ-001");
+  await itemForm.getByLabel("Unit of measurement").fill("pcs");
+  await itemForm.getByLabel("Storage location").selectOption({ label: "Equipment room · LOC-001" });
+  await page.route("**/api/v1/live/items", (route) => route.fulfill({
+    status: 409, json: { title: "Choose an existing category." },
+  }), { times: 1 });
+  await submit.click();
+  await dialog.getByText("Choose an existing category.").waitFor();
+  assert.equal(await name.inputValue(), "Browser serialized equipment");
+  const navigations = [];
+  page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) navigations.push(frame.url()); });
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/live/items") && response.request().method() === "POST");
+  await submit.click();
+  assert.equal((await saved).status(), 201);
+  await dialog.waitFor({ state: "hidden" });
+  const catalogue = page.getByRole("table", { name: "Products" });
+  await catalogue.getByText("EQ-001", { exact: true }).waitFor();
+  assert.equal(await productSearch.inputValue(), "");
+  assert.deepEqual(navigations, []);
+  await catalogue.getByText("ITM-001", { exact: true }).waitFor();
   await catalogue.getByRole("button", { name: "Browser serialized equipment", exact: true }).click();
   const item = page.getByRole("dialog", { name: "Browser serialized equipment" });
   await item.getByRole("button", { name: "Edit item", exact: true }).click();
@@ -348,7 +393,7 @@ test("the shared workspace supports organization and employee setup and enforces
 
   await checkResponsiveWorkspace(page);
   const phone = await signIn(viewer, { width: 390, height: 844 });
-  assert.equal(await phone.getByRole("heading", { name: "Catalogue", exact: true }).count(), 0);
+  assert.equal(await phone.getByRole("heading", { name: "Products", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Employees", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Handovers and returns", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Procurement", exact: true }).count(), 0);

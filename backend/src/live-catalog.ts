@@ -162,7 +162,7 @@ export function liveCatalog(db: Database, organizationId: string) {
       const searchConditions = terms.map((term) => sql`strpos(${lookup}, ${term}) > 0`);
       const rows = await db.select({
         id: item.id, code: item.code, name: item.name, kind: item.kind, category: category.name, categoryId: item.categoryId,
-        serialized: item.serialized, archivedAt: item.archivedAt, minimumStock: item.minimumStock,
+        serialized: item.serialized, archivedAt: item.archivedAt, minimumStock: item.minimumStock, sku: item.sku, unit: item.unit,
         available: available.mapWith(Number), unitCostMinor: unitCost.mapWith(Number), currency,
       }).from(item).innerJoin(category, and(scope(category), eq(item.categoryId, category.id)))
         .leftJoin(movement, and(scope(movement), eq(movement.itemId, item.id)))

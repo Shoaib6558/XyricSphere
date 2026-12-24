@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a product creation dialog to Inventory. The searchable product list shows SKU and unit, and refreshes after saving without reloading the page.
+
 - Updated the authenticated workspace with navigable breadcrumbs, collapsible navigation, permission-aware analytics, live alerts and a searchable master data directory. Standardized tables, forms, filters and dialog feedback. See [the screen inventory and verification guide](enterprise-review.md).
 
 - Integrated the animated XyricSphere sign-in screen with the shared workspace session API. The branding and motion styles are scoped to sign-in. Password help directs users to their administrator, and the demo workspace remains accessible.

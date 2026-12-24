@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { MasterData } from "./settings-menu";
 import { DataTable } from "./data-table";
 import { MovementChart } from "./movement-chart";
@@ -19,7 +20,7 @@ import { SharedShell, type Screen } from "./shell";
 import { WorkflowPicker } from "./workflow-fields";
 import { SharedReports } from "./reports";
 import { Procurement } from "./procurement";
-import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
+import { CreateProductDialog, InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
 import { request, RequestError } from "./request";
 import { OrganizationSettings, RolePermissions, type Organization, type RoleDirectory } from "./organization";
 import { dateKey } from "../prototype/model";
@@ -68,6 +69,9 @@ export function SharedWorkspace() {
   const [stockItem, setStockItem] = useState<Item>();
   const stockKind = view === "issue" ? "consumable_issue" : "receipt";
   const [assetsRefresh, setAssetsRefresh] = useState(0);
+  const [creatingItem, setCreatingItem] = useState(false);
+  const [catalogueLoading, setCatalogueLoading] = useState(false);
+  const [createdItemId, setCreatedItemId] = useState("");
   const [itemDetail, setItemDetail] = useState<ItemDetail>();
   const [itemEditing, setItemEditing] = useState(false);
   const [catalogueFilter, setCatalogueFilter] = useState(emptyCatalogueFilter);
@@ -91,6 +95,8 @@ export function SharedWorkspace() {
     setCatalogueFilter(emptyCatalogueFilter);
     setCatalogueQuery("");
     setClearanceEmployee(undefined);
+    setCreatingItem(false);
+    setCreatedItemId("");
     setItemDetail(undefined);
     setItemEditing(false);
     setAttachmentView(undefined);
@@ -103,7 +109,7 @@ export function SharedWorkspace() {
     setError(error instanceof Error ? error.message : "The shared service is unavailable.");
   }
 
-  async function readData(user: Session, page = 1, filters = catalogueFilter) {
+  function readCatalogue(page: number, filters: typeof emptyCatalogueFilter) {
     const query = new URLSearchParams({ page: String(page) });
     if (filters.main) query.set("main", filters.main);
     if (filters.sub) query.set("sub", filters.sub);
@@ -111,9 +117,13 @@ export function SharedWorkspace() {
     if (filters.kind) query.set("kind", filters.kind);
     if (filters.lowStock) query.set("lowStock", filters.lowStock);
     if (filters.archived) query.set("archived", filters.archived);
+    return request<ItemPage>("/items?" + query.toString());
+  }
+
+  async function readData(user: Session, page = 1, filters = catalogueFilter) {
     const canRead = user.permissions.includes("inventory.read");
     const [items, categories, movements, accounts, audit, capabilities, valuation, organization, directory] = await Promise.all([
-      canRead ? request<ItemPage>("/items?" + query.toString()) : Promise.resolve({ rows: [], page: 1, hasMore: false }),
+      canRead ? readCatalogue(page, filters) : Promise.resolve({ rows: [], page: 1, hasMore: false }),
       canRead ? request<Category[]>("/categories") : Promise.resolve([]),
       canRead ? request<Movement[]>("/movements") : Promise.resolve([]),
       user.role === "super_admin" ? request<Account[]>("/accounts") : Promise.resolve([]),
@@ -193,25 +203,54 @@ export function SharedWorkspace() {
     });
   }
 
-  function filterCatalogue(value: typeof emptyCatalogueFilter) {
+  function filterCatalogue(value: typeof emptyCatalogueFilter, page = 1) {
     if (!account) return;
     void run(async () => {
-      setData(await readData(account, 1, value));
-      setCatalogueFilter(value);
+      setCatalogueLoading(true);
+      try {
+        const items = await readCatalogue(page, value);
+        setData((current) => current && { ...current, items });
+        setCatalogueFilter(value);
+      } finally {
+        setCatalogueLoading(false);
+      }
     });
+  }
+
+  function closeCreateItem() {
+    setCreatingItem(false);
+    setError("");
   }
 
   function createItem(event: FormEvent<HTMLFormElement>) {
     const form = event.currentTarget;
     event.preventDefault();
-    if (!account) return;
+    if (!account || !data) return;
     void run(async () => {
       const { body, attachment } = itemInput(form);
-      const created = await request<{ id: string; name: string }>("/items", "POST", body);
-      await attachOnSave({ type: "item", id: created.id, title: created.name }, attachment);
-      form.reset();
-      setNotice("Inventory item created.");
-      setData(await readData(account, data?.items.page));
+      const created = await request<{ id: string; code: string; name: string }>("/items", "POST", body);
+      // The write is committed. Never offer a second POST if a follow-up request fails.
+      setCreatingItem(false);
+      setNotice("Product created. " + created.code + " · " + created.name);
+      setCreatedItemId(created.id);
+      setCatalogueLoading(true);
+      try {
+        await attachOnSave({ type: "item", id: created.id, title: created.name }, attachment);
+        let filters = emptyCatalogueFilter;
+        let items = await readCatalogue(1, filters);
+        if (!items.rows.some((row) => row.id === created.id)) {
+          filters = { ...emptyCatalogueFilter, search: created.code };
+          items = await readCatalogue(1, filters);
+        }
+        setCatalogueFilter(filters);
+        setCatalogueQuery(filters.search);
+        setData((current) => current && { ...current, items });
+      } catch (reason) {
+        if (reason instanceof RequestError && reason.status === 401) throw reason;
+        setError("The product was saved, but the list could not be refreshed. Search for " + created.code + " to retry.");
+      } finally {
+        setCatalogueLoading(false);
+      }
     });
   }
 
@@ -404,7 +443,7 @@ export function SharedWorkspace() {
           await request("/session", "DELETE", {});
           expireSession();
         })}>
-        {feedback}
+        {!creatingItem && feedback}
         {view === "dashboard" && <>
           {canRead && <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <MovementChart movements={data.movements} />
@@ -529,28 +568,13 @@ export function SharedWorkspace() {
 
         </>}
         {canRead && view === "inventory" && <>
-          {canEditCatalogue && <details className={card + " p-5"}><summary className="cursor-pointer font-bold text-brand">New inventory item</summary>
-                <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className="mt-4 grid content-start gap-4">
-                  <h2 id="create-catalogue-item" className="text-lg font-extrabold tracking-tight">Add catalogue item</h2>
-                  <InventoryItemFields categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)} />
-                  <footer className={formFooter}>
-                    <button type="button" className={secondary} disabled={busy} onClick={(event) => {
-                      event.currentTarget.form?.reset();
-                      const details = event.currentTarget.closest("details");
-                      if (details) details.open = false;
-                    }}>Cancel</button>
-                    <button className={primary} disabled={busy}>Add item</button>
-                  </footer>
-                </form>
-          </details>}
             <section className={card + " overflow-hidden"} aria-labelledby="live-catalogue">
-              <div className="flex flex-wrap items-center justify-between gap-2 p-5">
-                <h2 className="text-lg font-bold" id="live-catalogue">Catalogue</h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button className={secondary} disabled={busy || data.items.page <= 1} onClick={() => void run(async () => setData(await readData(account, data.items.page - 1)))}>Previous</button>
-                  <span className="text-xs text-muted">Page {data.items.page}</span>
-                  <button className={secondary} disabled={busy || !data.items.hasMore} onClick={() => void run(async () => setData(await readData(account, data.items.page + 1)))}>Next</button>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+                <h2 className="text-lg font-bold" id="live-catalogue">Products</h2>
+                {canEditCatalogue && <button type="button" className={primary} disabled={busy}
+                  onClick={() => { setError(""); setNotice(""); setCreatingItem(true); }}>
+                  <Plus className="size-4" aria-hidden="true" /> Add new
+                </button>}
               </div>
               <div className="border-t border-line bg-canvas/45">
                 <FilterToolbar search={
@@ -558,11 +582,11 @@ export function SharedWorkspace() {
                     event.preventDefault();
                     filterCatalogue({ ...catalogueFilter, search: catalogueQuery.trim().slice(0, 120) });
                   }}>
-                    <SearchField label="Search shared catalogue" value={catalogueQuery} onChange={setCatalogueQuery} placeholder="Item, code or category" />
+                    <SearchField label="Search products" value={catalogueQuery} onChange={setCatalogueQuery} placeholder="Name, code, SKU or category" />
                     <button className={secondary} disabled={busy}>Search</button>
                   </form>
                 }
-                  summary={data.items.rows.length + (data.items.rows.length === 1 ? " item" : " items") + " on this page"}
+                  summary={catalogueLoading ? "Loading products…" : data.items.rows.length + (data.items.rows.length === 1 ? " product" : " products") + " on this page"}
                   onReset={catalogueQuery.trim() || Object.values(catalogueFilter).some(Boolean) ? () => { setCatalogueQuery(""); filterCatalogue(emptyCatalogueFilter); } : undefined}
                   filters={<>
                     <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
@@ -571,7 +595,7 @@ export function SharedWorkspace() {
                       onChange={(event) => filterCatalogue({ ...catalogueFilter, lowStock: event.target.value })}>
                       <option value="">All stock levels</option><option value="true">Low stock only</option>
                     </select></Field>
-                    <Field label="Catalogue view"><select className={fieldClass} value={catalogueFilter.archived}
+                    <Field label="Catalogue view"><select className={fieldClass} disabled={busy} value={catalogueFilter.archived}
                       onChange={(event) => filterCatalogue({ ...catalogueFilter, archived: event.target.value })}>
                       <option value="">Current items</option><option value="true">Archived items</option>
                     </select></Field>
@@ -583,17 +607,18 @@ export function SharedWorkspace() {
                   </>}
                 />
               </div>
-              <DataTable name="Shared catalogue" rows={data.items.rows} rowKey={(item) => item.id} customize paged
-                empty={Object.values(catalogueFilter).some(Boolean) ? "No catalogue items match your filters." : "No catalogue items yet."}
+              <DataTable key={createdItemId} name="Products" loading={catalogueLoading} rows={data.items.rows} rowKey={(item) => item.id} customize paged
+                empty={Object.values(catalogueFilter).some(Boolean) ? "No products match your filters." : "No products yet."}
                 columns={[
                   { label: "Code", value: (item) => item.code },
-                  { label: "Item", value: (item) => item.name, cell: (item) =>
+                  { label: "Product", value: (item) => item.name, cell: (item) =>
                     <button className="text-left font-bold text-brand hover:underline" disabled={busy} onClick={() => openItem(item.id)}>{item.name}</button> },
+                  { label: "SKU", value: (item) => item.sku },
                   { label: "Main category", value: (item) => categoryPath(data.categories, item.categoryId).main?.name ?? item.category },
                   { label: "Subcategory", value: (item) => categoryPath(data.categories, item.categoryId).sub?.name ?? "None" },
                   { label: "Tracking", value: (item) => item.kind === "consumable" ? "Consumable" : item.serialized ? "Serialized" : "Fixed asset" },
                   { label: "Available", numeric: true, value: (item) => item.available, cell: (item) =>
-                    <span className="inline-flex items-center gap-2">{item.available}
+                    <span className="inline-flex items-center gap-2">{item.available} {item.unit}
                       {item.minimumStock > 0 && item.available <= item.minimumStock && <Badge tone="amber">Low stock</Badge>}
                     </span> },
                   { label: "Stock value", numeric: true, cell: (item) =>
@@ -602,8 +627,15 @@ export function SharedWorkspace() {
                     <button className={secondary} aria-label={"Attachments for " + item.name}
                       onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button> }] : []),
                 ]} />
+              {(data.items.page > 1 || data.items.hasMore) && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line p-4">
+                <button className={secondary} disabled={busy || data.items.page <= 1} onClick={() => filterCatalogue(catalogueFilter, data.items.page - 1)}>Previous</button>
+                <span className="text-xs text-muted">Page {data.items.page}</span>
+                <button className={secondary} disabled={busy || !data.items.hasMore} onClick={() => filterCatalogue(catalogueFilter, data.items.page + 1)}>Next</button>
+              </div>}
             </section>
-
+        {creatingItem && canEditCatalogue && <CreateProductDialog
+          categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)}
+          busy={busy} error={error} onSubmit={createItem} onClose={closeCreateItem} />}
         </>}
         {canPostStock && stockPage && <form onSubmit={postStock} aria-labelledby="post-shared-stock" key={view} className={card + " grid content-start gap-5 px-5 pt-5"}>
           <h2 id="post-shared-stock" className="sr-only">Post stock movement</h2>

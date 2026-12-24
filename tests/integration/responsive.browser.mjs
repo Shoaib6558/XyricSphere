@@ -5,7 +5,7 @@ import { join } from "node:path";
 const evidence = process.env.XYRIC_UI_EVIDENCE;
 const sizes = [[1600, 1000], [1366, 768], [1024, 768], [820, 1024], [390, 844]];
 const pages = [
-  ["Dashboard", "Workspace totals"], ["Inventory", "Catalogue"], ["Main Categories", "Category hierarchy"],
+  ["Dashboard", "Workspace totals"], ["Inventory", "Products"], ["Main Categories", "Category hierarchy"],
   ["Subcategories", "Category hierarchy"], ["Employees", "Employee directory"], ["Suppliers", "Procurement"],
   ["Asset register", "Individual assets"], ["Stock Inward", "Post stock movement"], ["Assignments", "Equipment handovers"],
   ["Returns", "Equipment handovers"], ["Consumables", "Post stock movement"], ["Maintenance", "Individual assets"],

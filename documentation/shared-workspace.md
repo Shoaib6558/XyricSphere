@@ -85,7 +85,7 @@ Under **Settings**, open **Create user** and enter a display name, unique work e
 
 ## Inventory and individual assets
 
-- Add a catalogue item and select **Fixed asset by quantity**, **Serialized fixed asset**, or **Consumable**. Add SKU, brand, model, unit, description, minimum stock, default location, and reference cost as needed. Open an item by name to edit it. Use **Catalogue view** to find archived items and restore them. An item with stock on hand stays in the current catalogue.
+- Open **Inventory** and choose **Add new** in the Products list. Enter a product name, select a main category and choose **Fixed asset by quantity**, **Serialized fixed asset**, or **Consumable**. Add SKU, brand, model, unit, description, minimum stock, default location, and reference cost as needed. Open an item by name to edit it. Use **Catalogue view** to find archived items and restore them. An item with stock on hand stays in the current catalogue.
 - Use **Manage main categories and subcategories** to add or rename categories. Renaming keeps existing item links and parent relationships.
 - For a serialized receipt, enter one unique serial number per line and match the receipt quantity. Up to 100 serials can be posted per receipt. The system saves the stock movement, individual `AST-` codes and audit records together. Existing fixed stock remains quantity-tracked. Tracking can change before the first stock posting.
 - Open **Asset register** to search by asset code, serial number or item and filter by location. Open an asset to see its receipt, warranty, notes and history. Configure private object storage to attach a photo or PDF when posting a receipt and to add photos to the saved asset. Catalogue and asset photos accept JPG, PNG, and WebP.

@@ -69,7 +69,7 @@ The session response includes `organizationId`, `organizationName`, `roleName`, 
 | `GET /api/v1/live/assets/:id` | Inventory read | Read the individual unit, linked receipt and asset history. |
 | `PATCH /api/v1/live/assets/:id` | Catalogue write | Replace `warrantyUntil` and `notes` using the current `revision`. |
 
-Item profiles can include `serialized`, `sku`, `unit`, `brand`, `model`, `description`, `minimumStock`, and `locationId`. Use `archived=true` to list archived catalogue records. Serial tracking is available for fixed assets and can be changed before stock has been posted. Serial receipts require an array of unique `serialNumbers` matching the posted quantity. Optional receipt fields include `locationId`, `supplierReference` and ISO `warrantyUntil`. Exact retries preserve the original units even if the serials arrive in a different order.
+The items list includes each product’s SKU and unit of measurement when set. Item profiles can include `serialized`, `sku`, `unit`, `brand`, `model`, `description`, `minimumStock`, and `locationId`. Use `archived=true` to list archived catalogue records. Serial tracking is available for fixed assets and can be changed before stock has been posted. Serial receipts require an array of unique `serialNumbers` matching the posted quantity. Optional receipt fields include `locationId`, `supplierReference` and ISO `warrantyUntil`. Exact retries preserve the original units even if the serials arrive in a different order.
 
 Stock movements accept optional plain-text notes up to 1,000 characters. The API trims surrounding whitespace, treats blank notes as absent and includes notes in retry comparisons. The latest movements list returns the note or null. Apply migration 0010 before starting the updated API.
 
