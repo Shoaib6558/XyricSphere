@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { SignIn } from "./sign-in/SignIn";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EntryAttachment, SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
@@ -12,8 +12,6 @@ import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
 import { AssetDirectory } from "./assets";
 import { Handovers } from "./handovers";
-import Image from "next/image";
-import signInLogo from "./xyric-sphere-logo.png";
 import { SharedShell, type Screen } from "./shell";
 import { WorkflowPicker } from "./workflow-fields";
 import { SharedReports } from "./reports";
@@ -158,8 +156,7 @@ export function SharedWorkspace() {
     finally { occupied.current = false; setBusy(false); }
   }
 
-  function signIn(event: FormEvent<HTMLFormElement>) {
-    const body = formValues(event);
+  function signIn(body: { email: string; password: string }) {
     void run(async () => {
       const user = await request<Session>("/session", "POST", body);
       const workspace = await readData(user);
@@ -348,18 +345,7 @@ export function SharedWorkspace() {
   }
   return (
     <>
-      {!account ? <main className="grid min-h-dvh grid-cols-[minmax(0,26rem)] content-center justify-center gap-5 bg-navy-deep px-5 py-7">
-        <Image src={signInLogo} alt="XyricSphere" className="mx-auto h-auto w-48" sizes="192px" />
-        {feedback}
-          <form onSubmit={signIn} className={card + " grid max-w-md gap-4 p-5"}>
-            <h2 className="text-lg font-bold">Sign in</h2>
-            <Field label="Work email"><input className={fieldClass} type="email" name="email" autoComplete="username" maxLength={254} required /></Field>
-            <Field label="Password"><input className={fieldClass} type="password" name="password" autoComplete="current-password" maxLength={128} required /></Field>
-            <button className={primary} disabled={busy}>{busy ? "Checking workspace…" : "Sign in"}</button>
-          </form>
-
-        <Link href="/" className="justify-self-center text-sm font-semibold text-sidebar-text hover:text-white hover:underline">Demo workspace</Link>
-      </main> : data && <SharedShell user={account} view={view} inSettings={inSettings} preview={preview} navigate={navigate} busy={busy}
+      {!account ? <SignIn busy={busy} error={error} onSignIn={signIn} /> : data && <SharedShell user={account} view={view} inSettings={inSettings} preview={preview} navigate={navigate} busy={busy}
         onExpired={expireSession} openItem={openItem} signOut={() => void run(async () => {
           await request("/session", "DELETE", {});
           expireSession();

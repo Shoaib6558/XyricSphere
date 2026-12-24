@@ -9,15 +9,48 @@ test("the shared workspace supports organization and employee setup and enforces
   context.after(() => browser.close());
 
   async function signIn(email, viewport) {
-    const page = await browser.newPage({ viewport });
+    const page = await browser.newPage({ viewport, reducedMotion: email === viewer ? "reduce" : "no-preference" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(8_000);
     await page.goto(new URL("/shared-workspace", origin).href);
+    const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+    await signIn.waitFor();
+    await page.getByLabel("Work email").waitFor();
+    await page.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
+    assert.equal(await page.getByRole("heading", { name: "Welcome Back" }).count(), 1);
+    await page.locator(".logo-tile img").waitFor();
+    assert.equal(await page.locator(".xyric-login").evaluate((el) => getComputedStyle(el).display), "grid");
+    if (email === viewer) {
+      assert.equal(await page.locator(".drop, .link-flow").count(), 0);
+      assert.equal(await page.locator(".cell--hit").count(), 1);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+    if (email === admin) {
+      await signIn.click();
+      await page.getByText("Enter your password.", { exact: true }).waitFor();
+      await page.getByLabel("Work email").fill("invalid");
+      await signIn.click();
+      await page.getByText("Enter a valid email address.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Forgot password?" }).click();
+      await page.getByText(/Contact your workspace administrator/).waitFor();
+      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Show password" }).click();
+      assert.equal(await page.getByLabel("Password", { exact: true }).getAttribute("type"), "text");
+      await page.getByRole("button", { name: "Hide password" }).click();
+      await page.getByLabel("Work email").fill(email);
+      await page.getByLabel("Password", { exact: true }).fill("invalid");
+      await signIn.click();
+      await page.getByText("Email or password was not recognized.", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0);
+    }
     await page.getByLabel("Work email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/v1/live/session" && result.request().method() === "POST");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await signIn.click();
     assert.equal((await response).status(), 200, "Shared workspace sign-in should succeed.");
     await page.getByRole("button", { name: "Sign out" }).waitFor();
+    assert.deepEqual(errors, []);
     return page;
   }
 
@@ -315,4 +348,5 @@ test("the shared workspace supports organization and employee setup and enforces
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390);
   await phone.getByRole("button", { name: "Sign out" }).click();
   await phone.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  assert.equal(await phone.getByLabel("Password", { exact: true }).inputValue(), "");
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Integrated the animated XyricSphere sign-in screen with the shared workspace session API. The branding and motion styles are scoped to sign-in. Password help directs users to their administrator, and the demo workspace remains accessible.
+
 - Added a collapsible sidebar, permission-aware Settings navigation and keyboard shortcuts for common actions. Grouped entry fields, added attachment previews and sticky actions, and refined typography and reduced-motion support.
 - Added searchable stock movement notes in migration 0010. Apply the migration before deploying the new API.
 
