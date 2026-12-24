@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, Empty, Field, fieldClass, primary } from "../prototype/ui";
 
-export type AttachmentRecord = { type: "item" | "movement" | "asset" | "handover" | "return" | "goods_receipt"; id: string; title: string };
+export type AttachmentRecord = { type: "item" | "movement" | "asset" | "handover" | "return" | "goods_receipt" | "lifecycle_event"; id: string; title: string };
 export type PendingAttachment = { id: string; file: File };
 type Attachment = { id: string; filename: string; mimeType: string; bytes: number };
 
@@ -38,7 +38,7 @@ export async function uploadAttachment(target: AttachmentRecord, pending: Pendin
 export function SharedAttachments({ target, canUpload, initial, onClose }: {
   target: AttachmentRecord; canUpload: boolean; initial?: PendingAttachment; onClose: () => void;
 }) {
-  const documents = target.type === "movement" || target.type === "handover" || target.type === "return" || target.type === "goods_receipt";
+  const documents = target.type === "movement" || target.type === "handover" || target.type === "return" || target.type === "goods_receipt" || target.type === "lifecycle_event";
   const [files, setFiles] = useState<Attachment[]>([]);
   const [pending, setPending] = useState(initial);
   const [busy, setBusy] = useState(false);

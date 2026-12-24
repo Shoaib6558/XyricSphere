@@ -15,7 +15,7 @@ npm.cmd run test:smoke
 
 If you changed the port, export `XYRIC_TEST_ORIGIN` in the test terminal to match. The migration service runs before the backend starts. Only the web port is published, on loopback. PostgreSQL data persists in the Compose volume. Provision the first account with the [shared workspace instructions](shared-workspace.md#local-setup), using `docker compose exec backend` to run the API workspace account command with securely supplied environment variables.
 
-Run `docker compose down` to stop the application and retain the PostgreSQL volume. Local Compose starts without private attachment storage. The production phase covers the HTTPS proxy, storage service, backups and restore drill.
+Run `docker compose down` to stop the application and retain the PostgreSQL volume. Local Compose starts without private attachment storage. Use the private deployment template and acceptance checklist below for HTTPS, storage, and backup verification.
 
 ## Private production topology
 
@@ -40,4 +40,10 @@ flowchart LR
 - Restore into isolated services, recover database metadata and private object versions from a consistent recovery point, check migration version, reconcile ledger balances, and read representative attachments through the restored app. Record recovery time before approving a release.
 - Run migrations as a controlled pre-release step. Use a compatible application rollback or a reviewed forward fix. Use database restore only through the recovery procedure with an approved cutoff.
 
-Production proxy configuration, a backup schedule and a restore drill remain P9 deliverables.
+## HTTPS template and release rehearsal
+
+The [Nginx template](../deployment/nginx.conf.template) targets a same-host deployment. Run Express on loopback port 4100 and Next.js on loopback port 3100. Install the deployment certificate and key at the configured paths. Render only `XYRIC_HOST` when preparing the template so Nginx can resolve its own variables, then run `nginx -t` before reloading. Set the API’s `XYRIC_WEB_ORIGIN` to the same HTTPS origin. Nginx replaces forwarded client and protocol headers on both routes. Apply migration 0009 before admitting traffic.
+
+From the repository root, run the [release rehearsal](../scripts/verify-release.ps1) in a dedicated PowerShell process with Node, Docker, OpenSSL, and the installed Playwright browser. It provisions disposable PostgreSQL and Redis, upgrades a populated database, restores a PostgreSQL dump into a separate test database, checks the HTTPS session through a test reverse proxy, and runs the shared and demo browser flows.
+
+Before release, repeat the acceptance checks on the target staging origin. Confirm the real proxy certificate and browser login, scoped private object uploads and reads, and successful restore of both database and bucket objects from the same recovery point. Record owners and the agreed backup schedule, retention, RPO, RTO, and rollback cutoff. Obtain owner approval before admitting production users.

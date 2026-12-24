@@ -12,11 +12,11 @@ const publicFields = {
   id: attachment.id, filename: attachment.filename, mimeType: attachment.mimeType, bytes: attachment.bytes, createdAt: attachment.createdAt,
 };
 export const mediaTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-export const mediaTargets = ["item", "movement", "asset", "handover", "return", "goods_receipt"] as const;
+export const mediaTargets = ["item", "movement", "asset", "handover", "return", "goods_receipt", "lifecycle_event"] as const;
 export type MediaTarget = { type: typeof mediaTargets[number]; id: string };
 const allocationMedia = (type: MediaTarget["type"]) => type === "handover" || type === "return";
 export const mediaReadPermission = (type: MediaTarget["type"]): Permission => type === "goods_receipt" ? "procurement.read" : allocationMedia(type) ? "assignment.read" : "inventory.read";
-export const mediaWritePermission = (type: MediaTarget["type"]): Permission => type === "goods_receipt" ? "stock.post" : allocationMedia(type) ? "assignment.manage" : "attachment.write";
+export const mediaWritePermission = (type: MediaTarget["type"]): Permission => type === "lifecycle_event" ? "lifecycle.manage" : type === "goods_receipt" ? "stock.post" : allocationMedia(type) ? "assignment.manage" : "attachment.write";
 
 export function mediaClient(env: NodeJS.ProcessEnv) {
   const { XYRIC_S3_BUCKET: bucket, XYRIC_S3_REGION: region, XYRIC_S3_ENDPOINT: endpoint,
@@ -41,6 +41,7 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
     asset: { table: schema.individualAssets, column: attachment.assetId, key: "assetId" },
     handover: { table: schema.assetHandovers, column: attachment.handoverId, key: "handoverId" },
     return: { table: schema.assetReturns, column: attachment.returnId, key: "returnId" },
+    lifecycle_event: { table: schema.assetLifecycleEvents, column: attachment.lifecycleEventId, key: "lifecycleEventId" },
     goods_receipt: { table: schema.goodsReceipts, column: attachment.goodsReceiptId, key: "goodsReceiptId" },
   } as const;
   const parent = (target: MediaTarget) => eq(parents[target.type].column, target.id);
@@ -62,6 +63,7 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
       try {
         return await db.transaction(async (tx) => {
           await assertPermission(tx, actor, mediaWritePermission(target.type));
+          if (target.type === "lifecycle_event") await assertPermission(tx, actor, "inventory.read");
           if (target.type === "goods_receipt") await assertPermission(tx, actor, "procurement.read");
           const { table, key } = parents[target.type];
           const [linked] = await tx.select({ id: table.id }).from(table).where(and(eq(table.organizationId, organizationId), eq(table.id, target.id))).for("update");
@@ -73,14 +75,14 @@ export function liveMedia(db: Database, { bucket, client }: NonNullable<ReturnTy
             if (workflow?.linked) throw new Conflict("Attach evidence to the source workflow record.");
           }
           const [existing] = await tx.select({
-            ...publicFields, itemId: attachment.itemId, movementId: attachment.movementId, assetId: attachment.assetId, handoverId: attachment.handoverId, returnId: attachment.returnId, goodsReceiptId: attachment.goodsReceiptId, checksum: attachment.checksum, actorId: attachment.actorId,
+            ...publicFields, itemId: attachment.itemId, movementId: attachment.movementId, assetId: attachment.assetId, handoverId: attachment.handoverId, returnId: attachment.returnId, goodsReceiptId: attachment.goodsReceiptId, lifecycleEventId: attachment.lifecycleEventId, checksum: attachment.checksum, actorId: attachment.actorId,
           }).from(attachment).where(and(eq(attachment.organizationId, organizationId), eq(attachment.id, id)));
           if (existing) {
             const linkedId = existing[key];
             if (linkedId !== target.id || existing.checksum !== checksum || existing.filename !== filename || existing.actorId !== actorId) {
               throw new Conflict("This attachment request has already been used.");
             }
-            const { itemId: _item, movementId: _movement, assetId: _asset, handoverId: _handover, returnId: _return, goodsReceiptId: _receipt, checksum: _checksum, actorId: _actor, ...record } = existing;
+            const { itemId: _item, movementId: _movement, assetId: _asset, handoverId: _handover, returnId: _return, goodsReceiptId: _receipt, lifecycleEventId: _event, checksum: _checksum, actorId: _actor, ...record } = existing;
             return { record, replayed: true };
           }
           const records = await tx.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.organizationId, organizationId), parent(target))).limit(5);

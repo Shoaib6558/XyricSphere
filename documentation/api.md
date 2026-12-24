@@ -125,8 +125,21 @@ Paths in this table are relative to `/api/v1/live`.
 
 Dates use ISO calendar format. The receipt cost and currency come from the order. New requests, orders, and receipts return HTTP 201. Exact retries return HTTP 200 with the original record. Over-receipt and conflicting retries return HTTP 409. Catalogue lists accept `lowStock=true` to find items with available quantity at or below a positive minimum.
 
+### Asset lifecycle and shared reports
+
+| Method and path | Access | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/live/assets/:id/lifecycle` | Inventory read | Read the scoped asset history, 25 events per page. |
+| `POST /api/v1/live/assets/:id/lifecycle` | Inventory read and the applicable lifecycle grant | Post with `idempotencyKey`, `action`, ISO `postingDate`, and `notes`. Operational entries accept optional `provider` and a paired `amountMinor` and `currency`. `depreciation_basis` accepts `usefulLifeMonths` and `residualMinor`. |
+| `GET /api/v1/live/reports` | Inventory read | Discover available report keys and whether each uses a snapshot date. |
+| `GET /api/v1/live/reports/:report` | Inventory read, plus assignment read for assignment reports | Pass ISO `through`, optional `from`, `main`, `sub`, `search`, and `page`. Use `format=csv` for a matching-row export. |
+
+Lifecycle operations require `lifecycle.manage`. Recording the original depreciation basis requires `lifecycle.depreciation`. Exact lifecycle retries return HTTP 200 and new entries return HTTP 201. Invalid transitions and conflicting retries return HTTP 409. Report totals use currency-specific minor units and return decimal strings for exact arithmetic.
+
 ### Private record attachments
 
-With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, `asset`, `handover`, `return`, or `goods_receipt`. Accounts with the record’s write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with the record’s read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
+With S3 configured, `GET /api/v1/live/capabilities` returns `{"attachments":true}` to a signed-in user. Use `GET /api/v1/live/attachments/:type/:id` to list attachments by `item`, `movement`, `asset`, `handover`, `return`, `goods_receipt`, or `lifecycle_event`. Accounts with the record’s write permission can upload by sending a raw file to the same route with `POST`. Set `Content-Type` to the media type, `X-Attachment-Id` to a UUID for safe retries, and `X-Filename` to the URL-encoded original filename. Accounts with the record’s read permission can retrieve a file at `GET /api/v1/live/attachment-file/:id`. The API serves PDFs as downloads.
 
 Inventory attachments use inventory read and attachment write permissions. Handover and return attachments use assignment read and assignment manage permissions. Goods receipt attachments require procurement read to view and stock posting permission to upload.
+
+Lifecycle evidence is readable with inventory access. Uploads also require lifecycle management access.

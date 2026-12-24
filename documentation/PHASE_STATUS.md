@@ -11,9 +11,9 @@ The assessment starts from standalone commit `24541b4`. Status describes deliver
 | P4 Inventory and asset master | APPROVED | Editable catalogue, serialized receipts and individual assets with scoped media and audit history. |
 | P5 Assignments and returns | APPROVED | Atomic employee handovers, partial returns, immutable ledger history, clearance and private evidence. |
 | P6 Procurement and stock | IMPLEMENTED | Suppliers, purchase approvals and orders, partial goods receipts, early closure, low-stock filtering, and private evidence. |
-| P7 Maintenance and lifecycle | PARTIALLY IMPLEMENTED | Browser maintenance states. Persistent lifecycle and depreciation remain. |
-| P8 Reporting and analytics | PARTIALLY IMPLEMENTED | Full-screen browser reports and shared current valuation. Protected historical reports and export parity remain. |
-| P9 Testing and private deployment | PARTIALLY IMPLEMENTED | Existing tests, builds and health checks. Repeatable private deployment and recovery acceptance remain. |
+| P7 Maintenance and lifecycle | IMPLEMENTED | Serialized lifecycle events, maintenance and recovery, disposal, evidence, and receipt-based depreciation. |
+| P8 Reporting and analytics | IMPLEMENTED | Fifteen protected shared reports with date and category filters, CSV export, and print. |
+| P9 Testing and private deployment | TESTING | Private proxy template and local release rehearsal are available. Target staging HTTPS, private object storage recovery, and owner approval are pending. |
 
 Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLEMENTED`, `PARTIALLY IMPLEMENTED`, `TESTING`, `APPROVED`, `BLOCKED`.
 
@@ -88,5 +88,11 @@ Use these status values for future updates. `NOT STARTED`, `IN PROGRESS`, `IMPLE
 - `npm.cmd test` passed 26 tests. Type checking and the production web and API builds passed. `npm.cmd run db:generate -- --name verify_phase6` found no schema drift.
 - `npm.cmd run test:integration` checked a populated upgrade and repeat migration, organization and role isolation, approval, exact retries, competing receipts, receipt valuation, automatic completion, early closure, and private evidence using a storage fixture.
 - A fresh `npm.cmd run db:migrate` passed. `npm.cmd run test:browser:shared` covered supplier setup through partial receipt and early closure. The three demo browser checks and `npm.cmd run test:smoke` also passed.
+
+## Phases 7–9 verification
+
+- Lifecycle integration covers role and organization isolation, stock availability, immutable history, duplicate retries, maintenance costs, recovery, disposal, and private evidence through the storage fixture.
+- All 15 reports are exercised by the PostgreSQL-backed integration suite. Fixtures compare historical held and available stock, test assignment access, and match depreciation and export values. Chromium exercises the lifecycle workflow, report search, and export.
+- The release rehearsal verifies populated and fresh migrations, database backup and restore, HTTPS session behavior through a local reverse proxy, and browser smoke tests. The Docker image built successfully and a fresh Compose instance passed authenticated sign-in and reporting through its web proxy. Staging acceptance requires the actual proxy, object storage, backup schedule, and operating ownership.
 
 See the [architecture assessment](XYRIC_SPHERE_ARCHITECTURE.md) and [roadmap](XYRIC_SPHERE_MODULE_ROADMAP.md).

@@ -77,7 +77,6 @@ Upload metadata and audit events commit together. If PostgreSQL fails after an u
 - Open **Organization setup** in the shared workspace to rename the organization, add or edit branches and locations, and see generated codes. Locations belong to a branch in the same organization. Employee profiles can reference one office location. The current permissions apply at organization level.
 - The [valuation guide](categories-and-valuation.md) explains the cost basis and how to export shared quantity and value summaries.
 - Audit and stock histories are append-only under the database migration. Stock issues check available quantity inside the posting transaction. An exact retry with the same key returns the original movement.
-- Maintenance, loss resolution, and depreciation workflows remain on the roadmap.
 
 ## Inventory and individual assets
 
@@ -112,6 +111,24 @@ Apply migration 0007 before starting the updated API against an existing shared 
 Attach a photo or PDF while receiving or later through **Delivery attachments** when private object storage is configured.
 
 Apply migration 0008 before starting the updated API against an existing shared database. Procurement Officers manage suppliers and orders. Finance Managers decide requests. Inventory Managers can read procurement and post deliveries. Posting and uploading delivery evidence require procurement read and stock posting permission.
+
+## Asset maintenance and lifecycle
+
+Open **Asset register**, select an individual serialized asset, and go to **Asset lifecycle**. Report an issue and record inspection, repair, completion, or an unrepairable outcome. Enter the provider and repair cost when available. Warranty coverage is shown against the expiry date recorded when the event was posted. Only completed repair returns a unit to available stock. Return assigned equipment through **Handovers and returns** before starting maintenance.
+
+Use **Report missing** when the unit leaves accountable stock. **Recover for inspection** restores it as held, damaged, and unavailable until repaired. A missing unit can be confirmed as lost, and a known unit can be disposed of. Each event preserves its history and updates the stock ledger where applicable. With private storage enabled, add a photo or PDF during posting or via **Lifecycle attachments**.
+
+Authorized finance users can set depreciation on a unit with a priced receipt. Choose the in-service date, useful life in full months, and residual value in the receipt currency. The immutable basis uses the original receipt cost. The report calculates straight-line book value through the selected date, capped at the residual value, and stops accruing on confirmed loss or disposal. It is an inventory report calculation.
+
+Apply migration 0009. Inventory Managers can post lifecycle events and Finance Managers can set depreciation basis by default when their roles retain inventory access.
+
+## Shared reports
+
+Choose **Open shared reports** and pick a report from the secondary menu. Reports run on shared PostgreSQL records. Choose an as-of date for balances, valuation, allocation, or depreciation. Use a date range for transaction history. Filter by main category, subcategory, or text such as an item code, employee name, department, or serial number where displayed.
+
+The inventory valuation uses the latest priced receipt through the cutoff and the configured item cost as a fallback. Held and available quantities are calculated from separate stock ledger effects. Category labels, item settings, and catalogue fallback prices reflect the current master data. Currency totals are shown separately. Assignment, clearance, and return reports require assignment read access.
+
+**Export CSV** downloads all matching rows up to 10,000 per export. Narrow the filters if the export exceeds that limit. **Print current page** prints the visible page and its date and page reference.
 
 ## Employee directory
 

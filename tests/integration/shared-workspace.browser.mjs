@@ -194,6 +194,33 @@ test("the shared workspace supports organization and employee setup and enforces
   await order.getByText(/Closed balance · Final unit canceled/).waitFor();
   await order.getByRole("button", { name: "Close dialog" }).click();
 
+  await page.getByRole("button", { name: "AST-002", exact: true }).click();
+  const lifecycleAsset = page.getByRole("dialog", { name: "AST-002", exact: true });
+  await lifecycleAsset.getByLabel("Lifecycle action").selectOption("reported");
+  await lifecycleAsset.getByLabel("Issue or event notes").fill("Browser maintenance test");
+  await lifecycleAsset.getByRole("button", { name: "Post lifecycle event" }).click();
+  await lifecycleAsset.getByText("LFC-001 · Report maintenance", { exact: true }).waitFor();
+  await lifecycleAsset.getByLabel("Lifecycle action").selectOption("repaired");
+  await lifecycleAsset.getByLabel("Issue or event notes").fill("Verified working");
+  await lifecycleAsset.getByRole("button", { name: "Post lifecycle event" }).click();
+  await lifecycleAsset.getByText("LFC-002 · Complete repair", { exact: true }).waitFor();
+  await lifecycleAsset.getByRole("button", { name: "Close dialog" }).click();
+
+  await page.getByRole("button", { name: "Open shared reports", exact: true }).click();
+  const sharedReports = page.getByRole("dialog", { name: "Shared reports" });
+  await sharedReports.getByRole("button", { name: "Asset maintenance", exact: true }).click();
+  await sharedReports.getByLabel("Search report").fill("Browser serialized equipment");
+  const maintenanceRows = sharedReports.getByRole("table", { name: "Asset maintenance" });
+  await maintenanceRows.getByText("LFC-002", { exact: true }).waitFor();
+  assert.equal(await maintenanceRows.getByRole("row").count(), 3);
+  const download = page.waitForEvent("download");
+  await sharedReports.getByRole("button", { name: "Export CSV" }).click();
+  assert.equal((await download).suggestedFilename(), "xyric-maintenance.csv");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await sharedReports.getByRole("button", { name: "Back to workspace" }).click();
+  await page.setViewportSize({ width: 1440, height: 920 });
+
   await page.getByText("Role permissions", { exact: true }).click();
   const permissions = page.getByRole("form", { name: "Role permissions" });
   await permissions.getByLabel("Configure role").selectOption("viewer");

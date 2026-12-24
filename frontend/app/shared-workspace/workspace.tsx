@@ -12,6 +12,7 @@ import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
 import { AssetDirectory } from "./assets";
 import { Handovers } from "./handovers";
+import { SharedReports } from "./reports";
 import { Procurement } from "./procurement";
 import { InventoryItemFields, itemInput, StorageLocationField, unitCost, type CatalogueItem, type InventoryCategory, type ItemDetail } from "./inventory-fields";
 import { request, RequestError } from "./request";
@@ -21,6 +22,9 @@ import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } fro
 
 const movementLabels: Record<string, string> = {
   receipt: "Receipt", consumable_issue: "Consumable issue", asset_assignment: "Asset handover", return_good: "Good return",
+  maintenance_out: "Sent to maintenance", maintenance_in: "Returned from maintenance", asset_missing_out: "Asset reported missing",
+  asset_missing_held: "Held asset reported missing", asset_recovered: "Asset recovered", asset_disposed_out: "Asset disposed",
+  asset_disposed_held: "Held asset disposed",
   return_damaged: "Damaged return", return_repair: "Returned for repair", return_missing: "Missing equipment", return_lost: "Lost equipment",
 };
 
@@ -42,6 +46,7 @@ function formValues(event: FormEvent<HTMLFormElement>) {
 
 export function SharedWorkspace() {
   const [employeeDirectoryOpen, setEmployeeDirectoryOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const [procurementOpen, setProcurementOpen] = useState(false);
   const [handoversOpen, setHandoversOpen] = useState(false);
   const [clearanceEmployee, setClearanceEmployee] = useState<string>();
@@ -70,6 +75,7 @@ export function SharedWorkspace() {
     setEmployeeDirectoryOpen(false);
     setHandoversOpen(false);
     setProcurementOpen(false);
+    setReportsOpen(false);
     setClearanceEmployee(undefined);
     setAssetsOpen(false);
     setItemDetail(undefined);
@@ -306,6 +312,7 @@ export function SharedWorkspace() {
 
   const canReadProcurement = account?.permissions.includes("procurement.read");
   const canPostStock = account?.permissions.includes("stock.post");
+  const canManageLifecycle = account?.permissions.includes("lifecycle.manage");
   const canUpload = account?.permissions.includes("attachment.write");
   const canReadHandovers = account?.permissions.includes("assignment.read");
   const canPostHandovers = account?.permissions.includes("assignment.manage");
@@ -370,7 +377,11 @@ export function SharedWorkspace() {
             <div><button className={secondary} aria-expanded={assetsOpen} aria-controls="shared-assets"
               onClick={() => setAssetsOpen((open) => !open)}>Asset register</button></div>
             {assetsOpen && <AssetDirectory locations={data.organization.locations} refresh={assetsRefresh} editable={Boolean(canEditCatalogue)}
-              photos={data.attachments} onAttachment={(record) => setAttachmentView({ record })} onExpired={expireSession} />}
+              manageLifecycle={Boolean(canManageLifecycle)} depreciation={account.permissions.includes("lifecycle.depreciation")}
+              photos={data.attachments} onAttachment={(record) => setAttachmentView({ record })} onExpired={expireSession}
+              attachOnSave={attachOnSave} onStockChanged={refreshPostedInventory} />}
+            <div><button className={secondary} onClick={() => setReportsOpen(true)}>Open shared reports</button></div>
+            {reportsOpen && <SharedReports categories={data.categories} onClose={() => setReportsOpen(false)} onExpired={expireSession} />}
             <SharedValuation categories={data.categories} rows={data.valuation} />
             {(canEditCatalogue || canPostStock) && (
               <div className="grid gap-4 md:grid-cols-2">
@@ -558,6 +569,7 @@ export function SharedWorkspace() {
       {attachmentView && account && (
         <SharedAttachments key={attachmentView.record.id} target={attachmentView.record} initial={attachmentView.pending}
           canUpload={Boolean(attachmentView.record.type === "goods_receipt" ? canReadProcurement && canPostStock :
+            attachmentView.record.type === "lifecycle_event" ? canManageLifecycle :
             attachmentView.record.type === "handover" || attachmentView.record.type === "return" ? canPostHandovers : canUpload)} onClose={() => setAttachmentView(undefined)} />
       )}
     </>

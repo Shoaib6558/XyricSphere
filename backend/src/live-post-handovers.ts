@@ -80,6 +80,10 @@ export function postHandovers(db: Database) {
           const [laterReturn] = await tx.select({ id: returns.id }).from(returns)
             .innerJoin(lines, and(eq(lines.organizationId, organizationId), eq(lines.id, returns.lineId)))
             .where(and(eq(returns.organizationId, organizationId), inArray(lines.assetId, ids), sql`${returns.postingDate} > ${input.postingDate}`)).limit(1);
+          const [laterEvent] = await tx.select({ id: schema.assetLifecycleEvents.id }).from(schema.assetLifecycleEvents)
+            .where(and(eq(schema.assetLifecycleEvents.organizationId, organizationId), inArray(schema.assetLifecycleEvents.assetId, ids),
+              sql`${schema.assetLifecycleEvents.action} <> 'depreciation_basis' and ${schema.assetLifecycleEvents.postingDate} > ${input.postingDate}`)).limit(1);
+          if (laterEvent) throw new Conflict("Use a handover date on or after the latest lifecycle event.");
           if (laterReturn) throw new Conflict("A serialized asset was returned after the selected handover date.");
         }
 

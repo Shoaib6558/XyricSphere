@@ -7,7 +7,7 @@ const { organizations, organizationRoles, branches, locations, accounts } = sche
 const name = z.string().trim().min(1).max(100);
 export const namedRecord = z.object({ name }).strict();
 export const locationRecord = z.object({ name, branchId: z.uuid() }).strict();
-const inventoryWrites = ["catalogue.write", "stock.post", "attachment.write"] as const;
+const inventoryWrites = ["catalogue.write", "stock.post", "attachment.write", "lifecycle.manage", "lifecycle.depreciation"] as const;
 export const roleGrants = z.object({
   permissions: z.array(z.enum(permissions)).max(permissions.length),
 }).strict().refine(({ permissions: grants }) =>

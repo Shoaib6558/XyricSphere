@@ -78,7 +78,7 @@ export function liveAssets(db: Database, organizationId: string) {
       const history = await db.select({ id: auditEvents.id, action: auditEvents.action, createdAt: auditEvents.createdAt, actor: accounts.displayName })
         .from(auditEvents).innerJoin(accounts, and(eq(accounts.organizationId, organizationId), eq(accounts.id, auditEvents.actorId)))
         .where(and(eq(auditEvents.organizationId, organizationId), eq(auditEvents.subjectId, id),
-          or(inArray(auditEvents.action, ["asset.registered", "asset.updated", "asset.assigned"]), sql`starts_with(${auditEvents.action}, 'asset.returned.')`)))
+          or(inArray(auditEvents.action, ["asset.registered", "asset.updated", "asset.assigned"]), sql`starts_with(${auditEvents.action}, 'asset.returned.') OR starts_with(${auditEvents.action}, 'asset.lifecycle.')`)))
         .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id)).limit(50);
       return { ...record, history };
     },

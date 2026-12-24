@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added serialized asset maintenance, loss, recovery, disposal, evidence, and straight-line depreciation reports.
+- Added 15 protected, filterable shared reports with full-screen viewing, CSV export, and print.
+- Added a private HTTPS proxy template and a disposable release verification and database restore script.
+
 - Added suppliers, purchase approvals, purchase orders, partial goods receipts, delivery photos and PDFs, and a low-stock catalogue filter.
 
 - Added multi-item employee handovers, partial returns, serialized custody, clearance checklists, printable acknowledgment, and private evidence on handovers and returns.

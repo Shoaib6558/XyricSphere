@@ -106,7 +106,7 @@ export const accounts = pgTable("accounts", {
   foreignKey({ name: "accounts_role_scope_fk", columns: [table.organizationId, table.role], foreignColumns: [organizationRoles.organizationId, organizationRoles.key] }),
 ]);
 
-export const stockMovementKind = pgEnum("stock_movement_kind", ["receipt", "consumable_issue", "asset_assignment", "return_good", "return_damaged", "return_repair", "return_missing", "return_lost"]);
+export const stockMovementKind = pgEnum("stock_movement_kind", ["receipt", "consumable_issue", "asset_assignment", "return_good", "return_damaged", "return_repair", "return_missing", "return_lost", "maintenance_out", "maintenance_in", "asset_missing_out", "asset_missing_held", "asset_recovered", "asset_disposed_out", "asset_disposed_held"]);
 
 export const stockMovements = pgTable("stock_movements", {
   organizationId: organizationId(),
@@ -136,7 +136,7 @@ export const stockMovements = pgTable("stock_movements", {
   check("stock_movement_paired_unit_cost", sql.raw('("unitCostMinor" IS NULL AND currency IS NULL) OR (kind = \'receipt\' AND "unitCostMinor" IS NOT NULL AND "unitCostMinor" BETWEEN 0 AND 9999999999 AND currency IS NOT NULL AND currency ~ \'^[A-Z]{3}$\')')),
 ]);
 
-export const assetCustody = pgEnum("asset_custody", ["available", "assigned", "damaged", "under_repair", "missing", "lost"]);
+export const assetCustody = pgEnum("asset_custody", ["available", "assigned", "damaged", "under_repair", "missing", "lost", "disposed"]);
 
 export const individualAssets = pgTable("individual_assets", {
   organizationId: organizationId(),
@@ -187,6 +187,7 @@ export const mediaAttachments = pgTable("media_attachments", {
   handoverId: uuid(),
   returnId: uuid(),
   goodsReceiptId: uuid(),
+  lifecycleEventId: uuid(),
   actorId: uuid().notNull(),
   objectKey: text().notNull().unique(),
   filename: text().notNull(),
@@ -208,8 +209,10 @@ export const mediaAttachments = pgTable("media_attachments", {
   index("media_attachments_asset_idx").on(table.organizationId, table.assetId),
   index("media_attachments_handover_idx").on(table.organizationId, table.handoverId),
   index("media_attachments_return_idx").on(table.organizationId, table.returnId),
+  scopeReference("media_lifecycle_event_scope_fk", table.organizationId, table.lifecycleEventId, assetLifecycleEvents),
+  index("media_attachments_lifecycle_event_idx").on(table.organizationId, table.lifecycleEventId),
   index("media_attachments_goods_receipt_idx").on(table.organizationId, table.goodsReceiptId),
-  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId", "handoverId", "returnId", "goodsReceiptId") = 1')),
+  check("media_attachment_single_parent", sql.raw('num_nonnulls("itemId", "movementId", "assetId", "handoverId", "returnId", "goodsReceiptId", "lifecycleEventId") = 1')),
   check("media_attachment_size", sql.raw("bytes BETWEEN 1 AND 5242880")),
 ]);
 
@@ -538,4 +541,45 @@ export const goodsReceiptLines = pgTable("goods_receipt_lines", {
     foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
   index("goods_receipt_lines_order_line_idx").on(table.organizationId, table.orderLineId),
   check("goods_receipt_line_qty_positive", sql`${table.quantity} > 0`),
+]);
+
+export const lifecycleAction = pgEnum("lifecycle_action", [
+  "reported", "inspection", "repair", "repaired", "unrepairable", "missing", "recovered", "lost", "disposed", "depreciation_basis",
+]);
+
+export const assetLifecycleEvents = pgTable("asset_lifecycle_events", {
+  organizationId: organizationId(),
+  id: uuid().defaultRandom().primaryKey(),
+  code: text().notNull(),
+  assetId: uuid().notNull(),
+  itemId: uuid().notNull(),
+  actorId: uuid().notNull(),
+  movementId: uuid(),
+  postingDate: date().notNull(),
+  action: lifecycleAction().notNull(),
+  priorCustody: assetCustody().notNull(),
+  nextCustody: assetCustody().notNull(),
+  notes: text().notNull(),
+  provider: text(),
+  amountMinor: bigint({ mode: "number" }),
+  currency: text(),
+  usefulLifeMonths: integer(),
+  residualMinor: bigint({ mode: "number" }),
+  inventoryBasisMinor: bigint({ mode: "number" }),
+  warrantyUntil: date(),
+  idempotencyKey: uuid().notNull(),
+  requestHash: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique().on(table.organizationId, table.id),
+  unique().on(table.organizationId, table.code),
+  unique().on(table.organizationId, table.idempotencyKey),
+  unique().on(table.organizationId, table.movementId),
+  uniqueIndex("asset_lifecycle_basis_idx").on(table.organizationId, table.assetId).where(sql.raw("action = 'depreciation_basis'")),
+  index("asset_lifecycle_timeline_idx").on(table.organizationId, table.assetId, table.postingDate, table.createdAt),
+  scopeReference("asset_lifecycle_actor_fk", table.organizationId, table.actorId, accounts),
+  foreignKey({ name: "asset_lifecycle_asset_fk", columns: [table.organizationId, table.assetId, table.itemId],
+    foreignColumns: [individualAssets.organizationId, individualAssets.id, individualAssets.itemId] }),
+  foreignKey({ name: "asset_lifecycle_movement_fk", columns: [table.organizationId, table.movementId, table.itemId],
+    foreignColumns: [stockMovements.organizationId, stockMovements.id, stockMovements.itemId] }),
 ]);

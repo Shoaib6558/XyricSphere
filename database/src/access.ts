@@ -14,6 +14,8 @@ export const permissionLabels = {
   "procurement.read": "View procurement and receipt evidence",
   "procurement.manage": "Maintain suppliers, submit requests and issue orders",
   "procurement.approve": "Approve or reject purchase requests",
+  "lifecycle.manage": "Record maintenance, loss and disposal",
+  "lifecycle.depreciation": "Set asset depreciation basis",
 };
 export type Permission = keyof typeof permissionLabels;
 export const permissions = Object.keys(permissionLabels) as Permission[];
@@ -26,9 +28,9 @@ export const defaultRoles = {
   super_admin: { name: "Super Administrator", permissions },
   hr_manager: { name: "HR Manager", permissions: manageEmployees },
   hr_officer: { name: "HR Officer", permissions: manageEmployees },
-  inventory_manager: { name: "Inventory Manager", permissions: [...viewInventory, "catalogue.write", "stock.post", "attachment.write", ...manageAssignments, "procurement.read"] },
+  inventory_manager: { name: "Inventory Manager", permissions: [...viewInventory, "catalogue.write", "stock.post", "attachment.write", ...manageAssignments, "procurement.read", "lifecycle.manage"] },
   procurement_officer: { name: "Procurement Officer", permissions: [...viewInventory, "procurement.read", "procurement.manage"] },
-  finance_manager: { name: "Finance Manager", permissions: [...viewInventory, "procurement.read", "procurement.approve"] },
+  finance_manager: { name: "Finance Manager", permissions: [...viewInventory, "procurement.read", "procurement.approve", "lifecycle.depreciation"] },
   department_manager: { name: "Department Manager", permissions: viewInventory },
   viewer: { name: "Management Viewer", permissions: viewInventory },
 } satisfies Record<string, { name: string; permissions: Permission[] }>;

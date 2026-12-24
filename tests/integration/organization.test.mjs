@@ -86,6 +86,7 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
   await migrateThrough(db, 7);
   await pool.query("update organization_roles set permissions = array['inventory.read'] where \"organizationId\" = $1 and key = 'hr_manager'", [defaultOrganizationId]);
   await migrateThrough(db, 8);
+  await migrateThrough(db, 9);
   await migrate(db, { migrationsFolder });
   await migrate(db, { migrationsFolder });
 
@@ -605,6 +606,66 @@ test("Phase 1 upgrade preserves records and the API isolates organization data a
     assert.equal((await list(first, "/items/" + supply.id)).available, 1);
     assert.equal((await list(first, replenishmentOrderPath)).receivedValueMinor, "100");
     await change(first, root + "/suppliers/" + supplier.id + "/archive", 200, { revision: supplier.revision, archived: true });
+  });
+
+  await context.test("lifecycle transitions reconcile stock and protected reports at the cutoff", async () => {
+    const item = await create(first, "/items", { categoryId: oldCategory, name: "Lifecycle fixture", kind: "fixed_asset", serialized: true, minimumStock: 1 });
+    await create(first, "/movements", { itemId: item.id, idempotencyKey: randomUUID(), kind: "receipt", quantity: 1,
+      postingDate: "2026-04-01", reference: "Lifecycle priced receipt", serialNumbers: ["P7-FIXTURE"], unitCostMinor: 12000, currency: "PKR" });
+    const [asset] = (await list(first, "/assets?search=P7-FIXTURE")).rows;
+    const path = "/assets/" + asset.id + "/lifecycle";
+    await request(second, path, 404);
+    await change(first, "/roles/viewer/permissions", 200, { permissions: ["inventory.read"] });
+    const event = (action, postingDate, fields = {}) => ({ action, postingDate, notes: "Lifecycle test", idempotencyKey: randomUUID(), ...fields });
+    const service = event("reported", "2026-05-05");
+    await create(readOnly, path, service, 403);
+    await create(first, path, event("repaired", "2026-05-04"), 409);
+    await create(first, path, event("depreciation_basis", "2026-04-01", { usefulLifeMonths: 12, residualMinor: 0 }));
+    await create(first, path, event("depreciation_basis", "2026-04-01", { usefulLifeMonths: 12, residualMinor: 0 }), 409);
+    const opened = await create(first, path, service);
+    assert.equal((await create(first, path, service, 200)).id, opened.id);
+    assert.equal((await list(first, "/items/" + item.id)).available, 0);
+    assert.equal((await list(first, "/items/" + item.id)).held, 1);
+    await create(first, path, event("disposed", "2026-05-05"), 409);
+    await create(first, path, event("inspection", "2026-05-06"));
+    await create(first, path, event("repair", "2026-05-07"));
+    await create(first, path, event("repaired", "2026-05-08", { amountMinor: 500, currency: "PKR" }));
+    assert.equal((await list(first, "/items/" + item.id)).available, 1);
+    await create(first, path, event("missing", "2026-05-09"));
+    assert.equal((await list(first, "/items/" + item.id)).held, 0);
+    await create(first, path, event("recovered", "2026-05-10"));
+    const recovered = await list(first, "/items/" + item.id);
+    assert.equal(recovered.held, 1);
+    assert.equal(recovered.available, 0);
+    await create(first, path, event("disposed", "2026-05-11"));
+    assert.equal((await list(first, "/items/" + item.id)).held, 0);
+    assert.equal((await list(first, "/assets/" + asset.id)).custody, "disposed");
+    await create(first, path, event("reported", "2026-05-12"), 409);
+    const attachmentId = randomUUID();
+    await send("/attachments/lifecycle_event/" + opened.id, 201, { method: "POST", cookie: first.cookie, body: png,
+      headers: { "Content-Type": "image/png", "X-Attachment-Id": attachmentId, "X-Filename": "repair.png" } });
+    assert.equal((await list(readOnly, "/attachments/lifecycle_event/" + opened.id))[0].id, attachmentId);
+    await request(second, "/attachment-file/" + attachmentId, 404);
+    await assert.rejects(pool.query("delete from asset_lifecycle_events where id = $1", [opened.id]), /append-only/);
+    const reports = await list(first, "/reports");
+    assert.equal(reports.length, 15);
+    assert.ok(!(await list(readOnly, "/reports")).some((report) => report.key === "employee"));
+    await request(readOnly, "/reports/employee?through=2026-05-12", 403);
+    await request(first, "/reports/inventory?from=2026-05-12&through=2026-05-11", 400);
+    for (const report of reports) await list(first, "/reports/" + report.key + "?through=2026-05-12");
+    const maintenance = await list(first, "/reports/maintenance?from=2026-05-06&through=2026-05-08&search=Lifecycle+fixture");
+    assert.equal(maintenance.count, 3);
+    assert.deepEqual(maintenance.totals, [{ currency: "PKR", amount: "500" }]);
+    assert.equal((await list(second, "/reports/maintenance?through=2026-05-12&search=Lifecycle+fixture")).count, 0);
+    const inventory = await list(first, "/reports/inventory?through=2026-05-06&search=Lifecycle+fixture");
+    assert.equal(inventory.rows[0].quantity, "0");
+    assert.equal(inventory.rows[0].amount, "12000");
+    const depreciation = await list(first, "/reports/depreciation?through=2026-12-01&search=P7-FIXTURE");
+    assert.equal(depreciation.rows[0].amount, "11000");
+    assert.equal(depreciation.rows[0].state, "Stopped");
+    const csv = await request(first, "/reports/depreciation?through=2026-12-01&search=P7-FIXTURE&format=csv");
+    assert.match(csv.headers.get("content-disposition"), /xyric-depreciation[.]csv/);
+    assert.match(await csv.text(), /"11000","PKR"/);
   });
 
   await request(first, "/session", 204, "DELETE", {});

@@ -42,6 +42,10 @@ Open the web page and run the [API smoke checks](api.md#smoke-checks). The [deve
 | Migration cannot connect | Verify the PostgreSQL host, port, TLS settings, credentials, and migration role permissions. Keep the connection string out of logs. |
 | API start cannot find a compiled module | Run `npm.cmd ci` and `npm.cmd run build:api` from the root. Ensure both database and API build outputs are present. |
 
+## Release rehearsal
+
+Use `powershell -NoProfile -File scripts/verify-release.ps1` from a developer checkout with installed npm dependencies, Chromium for Playwright, Docker, and OpenSSL. The script uses disposable PostgreSQL and Redis containers and requires loopback ports 4100 and 13103 to be free for browser testing. It verifies populated upgrades, a fresh migration, secure session behavior through a test TLS proxy, and database backup and restore. The repository includes a [private deployment template and acceptance checklist](DEPLOYMENT_GUIDE.md#https-template-and-release-rehearsal).
+
 ## Production release checklist
 
 - Verify login, session protection, role enforcement, request validation, and audit history for each workflow moved into the shared workspace.

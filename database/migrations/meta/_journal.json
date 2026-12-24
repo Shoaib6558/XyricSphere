@@ -64,6 +64,13 @@
       "when": 1798093131250,
       "tag": "0008_procurement_and_goods_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798094080048,
+      "tag": "0009_asset_lifecycle",
+      "breakpoints": true
     }
   ]
 }

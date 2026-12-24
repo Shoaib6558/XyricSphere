@@ -8,6 +8,8 @@ import { eq } from "drizzle-orm";
 import { permissionLabels, roles, schema, type Permission } from "@xyric-sphere/db";
 import { z } from "zod";
 import { itemArchive, itemUpdate, liveCatalog, newCategory, newItem, newMovement } from "./live-catalog.js";
+import { reportDefinitions, reportFilters, reportKey, sharedReport } from "./live-reports.js";
+import { lifecycleInput, liveLifecycle } from "./live-lifecycle.js";
 import { assetFilters, assetUpdate, liveAssets } from "./live-assets.js";
 import { liveItemSettings } from "./live-item-settings.js";
 import { employeePickerFilters, handoverFilters, liveHandovers } from "./live-handovers.js";
@@ -190,6 +192,20 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     const filters = assetFilters.safeParse(request.query);
     if (!filters.success) { problem(response, 400, "Choose valid asset filters."); return; }
     response.json(await assets(response).list(filters.data));
+  });
+  router.get("/assets/:id/lifecycle", canReadInventory, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const page = z.coerce.number().int().min(1).max(1000).default(1).safeParse(request.query.page);
+    if (!id.success || !page.success) return problem(response, 400, "Invalid asset or page.");
+    response.json(await liveLifecycle(db, response.locals.account.organizationId).list(id.data, page.data));
+  });
+  router.post("/assets/:id/lifecycle", canReadInventory, async (request, response) => {
+    const id = z.uuid().safeParse(request.params.id);
+    const input = lifecycleInput.safeParse(request.body);
+    if (!id.success || !input.success) return problem(response, 400, "Invalid lifecycle event.");
+    const actor = response.locals.account;
+    const result = await liveLifecycle(db, actor.organizationId).post(id.data, input.data, actor);
+    response.status(result.replay ? 200 : 201).json(result);
   });
   router.get("/assets/:id", canReadInventory, async (request, response) => {
     const id = z.uuid().safeParse(request.params.id);
@@ -413,6 +429,26 @@ export function liveRouter(db: Database, redis: ReturnType<typeof createLiveRedi
     const input = orderCloseInput.safeParse(request.body);
     if (!id.success || !input.success) { problem(response, 400, "Choose an order and enter a reason for closing its balance."); return; }
     response.json(await purchase.closeOrder(response.locals.account, id.data, input.data));
+  });
+
+  router.get("/reports", canReadInventory, (_request, response) => {
+    const hasAssignments = response.locals.account.permissions.includes("assignment.read");
+    response.json(Object.entries(reportDefinitions).filter(([, report]) => !("assignment" in report) || hasAssignments)
+      .map(([key, report]) => ({ key, label: report.label, snapshot: report.snapshot })));
+  });
+  router.get("/reports/:report", canReadInventory, async (request, response) => {
+    const kind = reportKey.safeParse(request.params.report);
+    const filters = reportFilters.safeParse(request.query);
+    if (!kind.success || !filters.success) return problem(response, 400, "Choose a report and a valid date or filter.");
+    const actor = response.locals.account;
+    const report = reportDefinitions[kind.data];
+    if ("assignment" in report && !actor.permissions.includes("assignment.read")) return problem(response, 403, "This role cannot access assignment reports.");
+    const result = await sharedReport(db, actor.organizationId, kind.data, filters.data, {
+      procurement: actor.permissions.includes("procurement.read"), assignments: actor.permissions.includes("assignment.read"),
+    });
+    if (typeof result === "string") {
+      response.set("Content-Disposition", "attachment; filename=xyric-" + kind.data + ".csv").type("text/csv").send(result);
+    } else { response.json(result); }
   });
 
   router.get("/capabilities", (_request, response) => { response.json({ attachments: Boolean(media) }); });

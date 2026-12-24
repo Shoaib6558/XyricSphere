@@ -5,6 +5,7 @@ import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
 import { request, RequestError } from "./request";
 import type { AttachmentRecord } from "./attachments";
+import { Lifecycle } from "./lifecycle";
 import type { InventoryLocation } from "./inventory-fields";
 
 type Asset = {
@@ -13,12 +14,13 @@ type Asset = {
   warrantyUntil: string | null; notes: string | null; revision: number;
 };
 type Details = Asset & { history: { id: string; action: string; actor: string; createdAt: string }[] };
-const custodyLabels: Record<string, string> = { available: "Available", assigned: "Assigned", damaged: "Damaged", under_repair: "Under repair", missing: "Missing", lost: "Lost" };
+const custodyLabels: Record<string, string> = { available: "Available", assigned: "Assigned", damaged: "Damaged", under_repair: "Under repair", missing: "Missing", lost: "Lost", disposed: "Disposed" };
 const eventLabels: Record<string, string> = { "asset.registered": "Registered on receipt", "asset.updated": "Details updated", "asset.assigned": "Assigned to employee", "asset.returned.good": "Returned in good condition", "asset.returned.damaged": "Returned damaged", "asset.returned.under_repair": "Returned for repair", "asset.returned.missing": "Reported missing", "asset.returned.lost": "Reported lost" };
 type AssetPage = { rows: Asset[]; page: number; hasMore: boolean };
 
-export function AssetDirectory({ locations, refresh, editable, photos, onAttachment, onExpired }: {
-  locations: InventoryLocation[]; refresh: number; editable: boolean; photos: boolean;
+export function AssetDirectory({ locations, refresh, editable, manageLifecycle, depreciation, photos, attachOnSave, onStockChanged, onAttachment, onExpired }: {
+  locations: InventoryLocation[]; refresh: number; editable: boolean; manageLifecycle: boolean; depreciation: boolean; photos: boolean;
+  attachOnSave: (record: AttachmentRecord, file: FormDataEntryValue | undefined) => Promise<void>; onStockChanged: () => void;
   onAttachment: (record: AttachmentRecord) => void; onExpired: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -117,6 +119,9 @@ export function AssetDirectory({ locations, refresh, editable, photos, onAttachm
           <Field label="Asset notes"><textarea className={fieldClass} name="notes" defaultValue={details.notes ?? ""} rows={2} maxLength={1000} /></Field>
           <div><button className={primary} disabled={busy}>Save asset details</button></div>
         </form>}
+        <Lifecycle key={details.id} asset={details} manage={manageLifecycle} depreciation={depreciation} photos={photos}
+          onExpired={onExpired} onAttachment={onAttachment} attachOnSave={attachOnSave}
+          refresh={() => { void open(details.id); onStockChanged(); }} />
         <section aria-label="Asset history" className="border-t border-line pt-3">
           <h3 className="font-bold">Asset history</h3>
           <ul className="mt-2 grid gap-2 text-sm">{details.history.map((event) => <li className="flex flex-wrap items-center gap-2" key={event.id}>
