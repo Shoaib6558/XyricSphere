@@ -12,7 +12,8 @@ import { SharedValuation, type SharedValue } from "./valuation";
 import { EmployeeDirectory } from "./employees";
 import { AssetDirectory } from "./assets";
 import { Handovers } from "./handovers";
-import { Brand } from "../prototype/navigation";
+import Image from "next/image";
+import signInLogo from "./xyric-sphere-logo.png";
 import { SharedShell, type Screen } from "./shell";
 import { WorkflowPicker } from "./workflow-fields";
 import { SharedReports } from "./reports";
@@ -334,7 +335,7 @@ export function SharedWorkspace() {
   return (
     <>
       {!account ? <main className="mx-auto grid min-h-dvh max-w-md content-center gap-5 px-5 py-7">
-        <div className="flex justify-center py-2"><Brand /></div>
+        <Image src={signInLogo} alt="XyricSphere" className="mx-auto h-auto w-48 rounded-2xl" sizes="192px" />
         {feedback}
           <form onSubmit={signIn} className={card + " grid max-w-md gap-4 p-5"}>
             <h2 className="text-lg font-bold">Sign in</h2>

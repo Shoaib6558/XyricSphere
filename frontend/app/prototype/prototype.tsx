@@ -357,7 +357,7 @@ export function Prototype() {
     <div className={preview ? "min-h-dvh" : "min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]"}>
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-surface focus:p-3">Skip to content</a>
       {!preview && <aside data-no-print className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
-        <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand /></div>
+        <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand onDark /></div>
         <div className="flex-1 px-3 py-5"><Navigation groups={navigation} view={view} onNavigate={navigate} /></div>
         <div className="mx-3 mb-4 flex items-center gap-2.5 rounded-lg border border-sidebar-active bg-navy px-3 py-3">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-xs font-bold text-white">XS</span>

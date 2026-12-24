@@ -41,12 +41,12 @@ export type View = NavItem["view"] | "activity";
 type Item<T> = { view: T; label: string; icon: LucideIcon };
 export type NavigationGroup<T> = { label: string; items: readonly (Item<T> | { label: string; icon: LucideIcon; children: readonly Item<T>[] })[] };
 
-export function Brand() {
+export function Brand({ onDark = false }: { onDark?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <Image src={brandMark} width={40} height={40} alt="" className="size-10 shrink-0 rounded-full" />
       <div>
-        <p className="text-[19px] leading-none font-extrabold tracking-[-0.045em]">XyricSphere</p>
+        <p className="text-[19px] leading-none font-extrabold tracking-[-0.045em]">Xyric<span className={onDark ? "font-medium text-sidebar-text" : "font-medium text-muted"}>Sphere</span></p>
         <p className="mt-1 text-[11px] leading-none font-medium tracking-wide opacity-80">Office inventory</p>
       </div>
     </div>

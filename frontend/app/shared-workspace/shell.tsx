@@ -58,7 +58,7 @@ export function SharedShell({ user, view, navigate, preview, signOut, busy, chil
 
   return <div className={preview ? "min-h-dvh" : "min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]"}>
     {!preview && <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-navy-deep text-white lg:flex">
-      <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand /></div>
+      <div className="border-b border-sidebar-active/70 px-5 py-5"><Brand onDark /></div>
       <div className="flex-1 px-3 py-5"><Navigation groups={groups} view={view} onNavigate={select} /></div>
       <div className="mx-3 mb-4 rounded-lg border border-sidebar-active bg-navy p-3 text-xs">
         <p className="font-bold wrap-break-word">{user.organizationName}</p>
