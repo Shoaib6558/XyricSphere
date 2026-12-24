@@ -2,6 +2,18 @@
 
 The production topology and release checks follow the local Compose setup. The [developer guide](developer-setup.md), [shared workspace guide](shared-workspace.md) and [operations runbook](operations.md) cover the individual services.
 
+## Local shared-workspace testing
+
+Run `powershell -NoProfile -File scripts/start-testing.ps1` from the repository root on Windows with Docker Desktop, Git, Node.js and the project dependencies installed. The script builds the app and launches the isolated `xyric-sphere-testing` Compose project with PostgreSQL, Redis, and a private MinIO store. Open [the local workspace](http://127.0.0.1:13119/shared-workspace) on the same computer. The first run creates a testing administrator and checks a sample receipt, a private image upload and download, and a report.
+
+Use the email and password in the ignored `.env.testing-account` file. Keep it and the service settings in `.env.testing` private. The local profile uses HTTP only on loopback. The database and the attachment store have dedicated persistent Docker volumes. A successful first run records `.env.testing-verified` so subsequent starts skip sample data creation. Run the same script again to restart or update the test instance.
+
+Use this command to stop the test services while retaining the test data.
+
+```powershell
+docker compose --project-name xyric-sphere-testing --project-directory . --env-file .env.testing -f docker-compose.yml -f deployment/compose.testing.yml down
+```
+
 ## Local Compose
 
 Copy `.env.example` to an ignored `.env` and set a random URL-safe PostgreSQL password and a distinct session secret of at least 32 bytes. The PostgreSQL password becomes part of a connection URL. A hex-encoded random value requires no URL escaping. If the existing preview occupies port 3100, set `XYRIC_WEB_PORT` to an available port and set `XYRIC_WEB_ORIGIN` to the matching loopback URL. A different port uses a separate browser demo store.

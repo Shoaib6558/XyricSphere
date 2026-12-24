@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a persistent local testing workspace with sign-in, private attachments, and a sample stock receipt.
+
 - Added a loopback-only private staging stack and an acceptance rehearsal through the real Nginx proxy.
 
 - Added a paired database and private object-store restore rehearsal and verified attachment checksums before download.

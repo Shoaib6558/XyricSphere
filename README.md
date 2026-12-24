@@ -4,6 +4,10 @@ XyricSphere is a standalone HR inventory and office asset management application
 
 The Next.js app currently runs an interactive prototype with sample inventory, employees, posting, stock reports, and photo attachments. Its demo records and photos are stored in this browser through IndexedDB. The independent Express API also supports a shared workspace with Redis login, a PostgreSQL catalogue, serialized asset register, employee handovers and returns, supplier and purchase workflows, lifecycle tracking, protected reports, stock posting, organization setup, an employee directory, configurable permissions, server audit history, and private attachments when S3-compatible storage is configured. See [Shared workspace](documentation/shared-workspace.md) for setup and the workflows available in each mode.
 
+## Test the shared workspace
+
+Run `powershell -NoProfile -File scripts/start-testing.ps1` on Windows with Docker Desktop and the project dependencies installed. Open [XyricSphere on this computer](http://127.0.0.1:13119/shared-workspace) and use the local account in `.env.testing-account`. See the [testing and deployment guide](documentation/DEPLOYMENT_GUIDE.md#local-shared-workspace-testing) for startup and shutdown.
+
 ## Phase 0 development directive
 
 Review the [repository assessment and requested folder structure](documentation/XYRIC_SPHERE_ARCHITECTURE.md), the [software requirements](documentation/XYRIC_SPHERE_SRS.md), and the [phase status and approval checklist](documentation/PHASE_STATUS.md). The independent workspace is arranged under `frontend/`, `backend/`, `database/`, `documentation/`, `tests/`, `deployment/`, and `scripts/`. Use the [local Compose setup](documentation/DEPLOYMENT_GUIDE.md#local-compose) to run the demo and protected workspace together.
