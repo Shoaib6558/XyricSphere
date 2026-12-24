@@ -1,5 +1,4 @@
-"use client";
-
+import { DataTable } from "./data-table";
 import { Archive, ArrowUpRight, Plus, RotateCcw, Users } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
@@ -19,11 +18,11 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "The employee service could not complete the request.";
 }
 
-export function EmployeeDirectory({ initialTab = "employees", canManage, onExpired, onClearance }: { initialTab?: Tab; canManage: boolean; onExpired: () => void; onClearance?: (id: string) => void }) {
+export function EmployeeDirectory({ initialTab = "employees", initialStatus = "", canManage, onExpired, onClearance }: { initialTab?: Tab; initialStatus?: string; canManage: boolean; onExpired: () => void; onClearance?: (id: string) => void }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [lookup, setLookup] = useState(emptyLookup);
   const [directory, setDirectory] = useState<Page<EmployeeRow>>();
-  const [filters, setFilters] = useState(emptyFilters);
+  const [filters, setFilters] = useState({ ...emptyFilters, status: initialStatus });
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -147,7 +146,7 @@ export function EmployeeDirectory({ initialTab = "employees", canManage, onExpir
             <SearchField label="Search employees" value={search} onChange={setSearch} placeholder="Employee name or code" />
             <button className={secondary}>Search</button>
           </form>}
-          summary={loading ? "Loading employees?" : rows.length + (rows.length === 1 ? " employee on this page" : " employees on this page")}
+          summary={loading ? "Loading employees…" : rows.length + (rows.length === 1 ? " employee on this page" : " employees on this page")}
           onReset={filtered || search ? () => { setSearch(""); setFilters(emptyFilters); setPage(1); } : undefined}
           filters={<>
             <Field label="Directory view"><select className={fieldClass} value={filters.archived} onChange={(event) => filter("archived", event.target.value)}>
@@ -167,25 +166,21 @@ export function EmployeeDirectory({ initialTab = "employees", canManage, onExpir
             </select></Field>
           </>}
         />
-        {listError ? <p className="px-5 pb-4 text-sm text-danger" role="alert">{listError}</p> : rows.length ? (
-          <div className="overflow-x-auto">
-            <table aria-label="Employees" className="w-full min-w-[36rem] text-left text-sm">
-              <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>
-                {["Employee", "Department", "Designation", "Status", "Office location"].map((label) => <th scope="col" className="px-4 py-3" key={label}>{label}</th>)}
-              </tr></thead>
-              <tbody className="divide-y divide-line">
-                {rows.map((row) => <tr key={row.id}>
-                  <td className="px-4 py-3"><button type="button" className="flex items-center gap-1.5 text-left font-bold text-brand hover:underline"
-                    disabled={busy} onClick={() => openProfile(row.id)}>{row.name}<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" /></button>
-                    <span className="text-xs text-muted">{row.code}</span></td>
-                  <td className="px-4 py-3">{row.department}</td><td className="px-4 py-3">{row.designation}</td>
-                  <td className="px-4 py-3"><EmploymentBadge status={row.status} /></td>
-                  <td className="px-4 py-3">{[row.branch, row.location].filter(Boolean).join(" / ") || "?"}</td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
-        ) : !loading && <Empty>{filtered ? "No employees match these filters." : "No employees have been added."}</Empty>}
+        {listError ? <p className="px-5 pb-4 text-sm text-danger" role="alert">{listError}</p> : (
+          <DataTable name="Employees" rows={rows} rowKey={(row) => row.id} loading={loading} customize paged
+            empty={filtered ? "No employees match these filters." : "No employees have been added."}
+            columns={[
+              { label: "Employee", value: (row) => row.name, cell: (row) => <>
+                <button type="button" className="flex items-center gap-1.5 text-left font-bold text-brand hover:underline"
+                  disabled={busy} onClick={() => openProfile(row.id)}>{row.name}<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" /></button>
+                <span className="text-xs text-muted">{row.code}</span>
+              </> },
+              { label: "Department", value: (row) => row.department },
+              { label: "Designation", value: (row) => row.designation },
+              { label: "Status", value: (row) => employmentLabels[row.status], cell: (row) => <EmploymentBadge status={row.status} /> },
+              { label: "Office location", value: (row) => [row.branch, row.location].filter(Boolean).join(" / ") || "—" },
+            ]} />
+        )}
         {(page > 1 || directory?.hasMore) && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line p-4 text-sm">
           <button type="button" className={secondary} aria-label="Previous employee page" disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
           <span>Page {page}</span>
@@ -204,7 +199,7 @@ export function EmployeeDirectory({ initialTab = "employees", canManage, onExpir
             {canManage && <div className="flex flex-wrap gap-2">
               {!profile.record.archivedAt && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setActionError(""); setNotice(""); setProfile({ mode: "edit", record: profile.record }); }}>Edit employee</button>}
-              <button type="button" className={secondary} disabled={busy} onClick={() => archiveProfile(profile.record)}>
+              <button type="button" className={secondary} disabled={busy} onClick={() => { if (profile.record.archivedAt || window.confirm("Archive " + profile.record.name + "?")) archiveProfile(profile.record); }}>
                 {profile.record.archivedAt ? <><RotateCcw className="size-4" aria-hidden="true" /> Restore employee</> :
                   <><Archive className="size-4" aria-hidden="true" /> Archive employee</>}
               </button>
@@ -243,6 +238,10 @@ function MasterDirectory({ kind, records, canManage, busy, onSave }: {
   onSave: (kind: "departments" | "designations", input: object, record?: MasterRecord) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState<MasterRecord>();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const visible = records.filter((record) => (!status || (status === "archived") === Boolean(record.archivedAt))
+    && [record.code, record.name].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())));
   const label = kind === "departments" ? "Department" : "Designation";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -257,18 +256,25 @@ function MasterDirectory({ kind, records, canManage, busy, onSave }: {
       <button className={primary} disabled={busy}>{editing ? "Save changes" : "Add " + label.toLowerCase()}</button>
       {editing && <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(undefined)}>Cancel</button>}
     </form>}
-    {records.length ? <ul aria-label={tabs[kind]} className="divide-y divide-line rounded-xl border border-line px-4">
-      {records.map((record) => <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <div className="min-w-0"><p className="break-words text-sm font-bold">{record.name}</p><p className="text-xs text-muted">{record.code}</p></div>
-        <div className="flex flex-wrap items-center gap-2">
-          {record.archivedAt && <Badge tone="neutral">Archived</Badge>}
-          {canManage && <>
-            <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(record)} aria-label={"Edit " + record.name}>Edit</button>
-            <button type="button" className={secondary} disabled={busy} onClick={() => void onSave(kind, { archived: !record.archivedAt }, record)}
-              aria-label={(record.archivedAt ? "Restore " : "Archive ") + record.name}>{record.archivedAt ? "Restore" : "Archive"}</button>
-          </>}
-        </div>
-      </li>)}
-    </ul> : <Empty>No {kind} yet.</Empty>}
+    <div className="flex flex-wrap items-center gap-3">
+      <SearchField label={"Search " + kind} value={query} onChange={setQuery} />
+      <select className="min-h-10 rounded-lg border border-line px-3 text-sm" aria-label={label + " status"} value={status} onChange={(event) => setStatus(event.target.value)}>
+        <option value="">All statuses</option><option value="active">Active</option><option value="archived">Archived</option>
+      </select>
+      {(status || query) && <button className={secondary} onClick={() => { setStatus(""); setQuery(""); }}>Clear filters</button>}
+    </div>
+    <DataTable name={tabs[kind]} rows={visible} rowKey={(record) => record.id} empty={query || status ? "No matching records." : "No " + kind + " yet."}
+      columns={[
+        { label: "Code", value: (record) => record.code },
+        { label: label, value: (record) => record.name },
+        { label: "Status", value: (record) => record.archivedAt ? "Archived" : "Active",
+          cell: (record) => <Badge tone={record.archivedAt ? "neutral" : "green"}>{record.archivedAt ? "Archived" : "Active"}</Badge> },
+        ...(canManage ? [{ label: "Actions", cell: (record: MasterRecord) => <div className="flex gap-2">
+          <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(record)} aria-label={"Edit " + record.name}>Edit</button>
+          <button type="button" className={secondary} disabled={busy} onClick={() => {
+            if (record.archivedAt || window.confirm("Archive " + record.name + "?")) void onSave(kind, { archived: !record.archivedAt }, record);
+          }} aria-label={(record.archivedAt ? "Restore " : "Archive ") + record.name}>{record.archivedAt ? "Restore" : "Archive"}</button>
+        </div> }] : []),
+      ]} />
   </div>;
 }

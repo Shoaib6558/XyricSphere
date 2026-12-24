@@ -1,7 +1,10 @@
 "use client";
 
+import { MasterData } from "./settings-menu";
+import { DataTable } from "./data-table";
+import { MovementChart } from "./movement-chart";
 import { SignIn } from "./sign-in/SignIn";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { EntryAttachment, SharedAttachments, uploadAttachment, type AttachmentRecord, type PendingAttachment } from "./attachments";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { matchesQuery } from "../prototype/search";
@@ -47,6 +50,10 @@ function formValues(event: FormEvent<HTMLFormElement>) {
 }
 
 export function SharedWorkspace() {
+  const [initialFilter, setInitialFilter] = useState("");
+  const [categoryQuery, setCategoryQuery] = useState("");
+  const [userQuery, setUserQuery] = useState("");
+  const [auditQuery, setAuditQuery] = useState("");
   const [view, setView] = useState<Screen>("dashboard");
   const [inSettings, setInSettings] = useState(false);
   const [createUser, setCreateUser] = useState(false);
@@ -66,6 +73,8 @@ export function SharedWorkspace() {
   const [catalogueFilter, setCatalogueFilter] = useState(emptyCatalogueFilter);
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [movementQuery, setMovementQuery] = useState("");
+  const [movementFrom, setMovementFrom] = useState("");
+  const [movementThrough, setMovementThrough] = useState("");
   const [movementType, setMovementType] = useState("");
   const [attachmentView, setAttachmentView] = useState<{ record: AttachmentRecord; pending?: PendingAttachment }>();
   const pending = useRef<{ input: string; id: string } | undefined>(undefined);
@@ -283,10 +292,12 @@ export function SharedWorkspace() {
   }
 
   function changeRole(event: FormEvent<HTMLFormElement>, id: string) {
+    const form = event.currentTarget;
     const body = formValues(event);
     if (!account) return;
     void run(async () => {
       await request("/accounts/" + id + "/role", "PATCH", body);
+      delete form.dataset.dirty;
       setNotice("Account role updated.");
       setData(await readData(account, data?.items.page));
     });
@@ -305,6 +316,7 @@ export function SharedWorkspace() {
 
   const serialReceipt = stockKind === "receipt" && stockItem?.serialized;
   const movements = data?.movements.filter((movement) => (!movementType || movement.action === movementType)
+    && (!movementFrom || movement.postingDate >= movementFrom) && (!movementThrough || movement.postingDate <= movementThrough)
     && matchesQuery(movementQuery, movement.item, movement.code, movement.reference, movement.notes ?? "", movement.postingDate, movementLabels[movement.action])) ?? [];
   const canRead = account?.permissions.includes("inventory.read");
   const canEditCatalogue = account?.permissions.includes("catalogue.write");
@@ -327,10 +339,49 @@ export function SharedWorkspace() {
   const canManageEmployees = account?.permissions.includes("employee.manage");
   const feedback = <>
         {error && <p role="alert" className="rounded-lg bg-danger-bg p-3 text-sm text-danger">{error}</p>}
-        {notice && <p key={notice} role="status" className="motion-safe:animate-confirm rounded-lg bg-success-bg p-3 text-sm text-success">{notice}</p>}
+        {notice && <div key={notice} role="status" className="motion-safe:animate-confirm flex items-center justify-between gap-3 rounded-lg border border-success/15 bg-success-bg px-4 py-3 text-sm font-semibold text-success">
+          <span>{notice}</span><button type="button" className="shrink-0 text-xs underline" onClick={() => setNotice("")}>Dismiss</button>
+        </div>}
 
   </>;
-  function navigate(next: Screen, settings = next === "settings", create = false) {
+  useEffect(() => {
+    if (!account) return;
+    function dirty(event: Event) {
+      if (!(event.target instanceof HTMLElement)) return;
+      const form = event.target.closest("form");
+      if (!form) return;
+      if (event.type === "reset") delete form.dataset.dirty;
+      else if (!(event.target instanceof HTMLInputElement && event.target.type === "search")) form.dataset.dirty = "";
+    }
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (document.querySelector("form[data-dirty]")) event.preventDefault();
+    }
+    document.addEventListener("input", dirty, true);
+    document.addEventListener("change", dirty, true);
+    document.addEventListener("reset", dirty, true);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      document.removeEventListener("input", dirty, true);
+      document.removeEventListener("change", dirty, true);
+      document.removeEventListener("reset", dirty, true);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [account]);
+
+  function jump(next: Screen, filter = "") {
+    if (!navigate(next, false, false, filter)) return;
+    if (next === "inventory") {
+      setCatalogueQuery("");
+      filterCatalogue({ ...emptyCatalogueFilter, lowStock: filter === "low" ? "true" : "", kind: filter === "fixed_asset" ? filter : "" });
+    }
+  }
+
+  function navigate(next: Screen, settings = next === "settings", create = false, filter = "") {
+    if (document.querySelector("form[data-dirty]") && !window.confirm("Discard unsaved changes?")) return false;
+    setInitialFilter(filter);
+    setCategoryQuery("");
+    setUserQuery("");
+    setAuditQuery("");
     setStockError("");
     setInSettings(settings);
     setCreateUser(create);
@@ -341,28 +392,34 @@ export function SharedWorkspace() {
     setStockItem(undefined);
     setMovementType(next === "issue" ? "consumable_issue" : next === "inward" ? "receipt" : "");
     setMovementQuery("");
+    setMovementFrom("");
+    setMovementThrough("");
     window.scrollTo(0, 0);
+    return true;
   }
   return (
     <>
-      {!account ? <SignIn busy={busy} error={error} onSignIn={signIn} /> : data && <SharedShell user={account} view={view} inSettings={inSettings} preview={preview} navigate={navigate} busy={busy}
+      {!account ? <SignIn busy={busy} error={error} onSignIn={signIn} /> : data && <SharedShell user={account} valuation={data.valuation} jump={jump} view={view} inSettings={inSettings} preview={preview} navigate={navigate} busy={busy}
         onExpired={expireSession} openItem={openItem} signOut={() => void run(async () => {
           await request("/session", "DELETE", {});
           expireSession();
         })}>
         {feedback}
         {view === "dashboard" && <>
-          {canRead && <SharedValuation categories={data.categories} rows={data.valuation} />}
-          <section className={card + " flex flex-wrap items-center gap-3 p-5"} aria-label="Quick access">
+          {canRead && <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <MovementChart movements={data.movements} />
+            <SharedValuation categories={data.categories} rows={data.valuation} />
+          </div>}
+          <section className="flex flex-wrap items-center gap-2" aria-label="Quick access">
             {canRead && <button className={secondary} onClick={() => navigate("inventory")}>View inventory</button>}
             {canPostStock && <button className={primary} onClick={() => navigate("inward")}>Receive stock</button>}
             {canRead && <button className={secondary} onClick={() => navigate("reports")}>Open shared reports</button>}
             <button className={secondary} onClick={() => navigate("settings")}>Workspace settings</button>
           </section>
         </>}
+        {view === "master" && <MasterData permissions={account.permissions} select={(next) => navigate(next, true)} />}
         {view === "settings" && <OrganizationSettings organization={data.organization} editable={account.permissions.includes("organization.manage")} busy={busy} save={saveSettings} />}
         {view === "users" && data.directory && <section className={card + " p-5"}>
-          <h2 className="mb-3 text-lg font-bold">User accounts</h2>
           <details open={createUser} onToggle={(event) => setCreateUser(event.currentTarget.open)} className="mb-3 rounded-xl border border-line p-4">
             <summary className="cursor-pointer font-bold text-brand">Create user</summary>
             <form aria-label="Create user" className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={async (event) => {
@@ -387,8 +444,10 @@ export function SharedWorkspace() {
               </footer>
             </form>
           </details>
+          <div className="mb-4"><SearchField label="Search user accounts" value={userQuery} onChange={setUserQuery} /></div>
+          {!data.accounts.some((user) => matchesQuery(userQuery, user.displayName, user.email, user.role)) && <Empty>No matching accounts.</Empty>}
           <ul className="divide-y divide-line">
-            {data.accounts.map((user) => <li className="py-3" key={user.id}>
+            {data.accounts.filter((user) => matchesQuery(userQuery, user.displayName, user.email, user.role)).map((user) => <li className="py-3" key={user.id}>
               <form className="flex flex-wrap items-center justify-between gap-2" onSubmit={(event) => changeRole(event, user.id)}>
                 <div className="min-w-0 wrap-break-word"><p className="text-sm font-semibold">{user.displayName}</p><p className="text-xs wrap-break-word text-muted">{user.email}</p></div>
                 {user.id === account.id ? <Badge>{account.roleName}</Badge> : <div className="flex min-w-0 items-center gap-2">
@@ -402,24 +461,29 @@ export function SharedWorkspace() {
           </ul>
         </section>}
         {view === "audit" && account.permissions.includes("audit.read") && <section className={card + " overflow-hidden"}>
-          <h2 className="p-5 text-lg font-bold">Server audit history</h2>
-          <Table name="Server audit history" headers={["Action", "Actor", "Time"]}
-            rows={data.audit.map((event) => [event.action, event.actor, new Date(event.createdAt).toLocaleString()])} />
+          <div className="p-5"><SearchField label="Search audit history" value={auditQuery} onChange={setAuditQuery} /></div>
+          <DataTable name="Server audit history" rowKey={(event) => event.id}
+            rows={data.audit.filter((event) => matchesQuery(auditQuery, event.action, event.actor, event.createdAt))}
+            columns={[
+              { label: "Action", value: (event) => event.action.replaceAll(".", " ") },
+              { label: "Actor", value: (event) => event.actor },
+              { label: "Time", value: (event) => event.createdAt, cell: (event) => new Date(event.createdAt).toLocaleString() },
+            ]} />
         </section>}
         {view === "roles" && data.directory && <RolePermissions directory={data.directory} busy={busy} save={saveSettings} />}
         {canReadEmployees && (view === "employees" || view === "departments" || view === "designations") &&
-          <EmployeeDirectory key={view} initialTab={view} canManage={Boolean(canManageEmployees)} onExpired={expireSession}
+          <EmployeeDirectory key={view + initialFilter} initialStatus={initialFilter} initialTab={view} canManage={Boolean(canManageEmployees)} onExpired={expireSession}
             onClearance={canReadHandovers ? (id) => { navigate("assign"); setClearanceEmployee(id); } : undefined} />}
         {canReadHandovers && (view === "assign" || view === "return") &&
-          <Handovers key={clearanceEmployee ?? view} initialEmployee={clearanceEmployee} initialPanel={view === "return" ? "returns" : "handovers"}
+          <Handovers key={clearanceEmployee ?? view + initialFilter} initialSearch={initialFilter} initialEmployee={clearanceEmployee} initialPanel={view === "return" ? "returns" : "handovers"}
             editable={Boolean(canPostHandovers)} consumables={Boolean(canPostStock)} photos={data.attachments}
             onExpired={expireSession} onAttachment={(record) => setAttachmentView({ record })} attachOnSave={attachOnSave} onStockChanged={refreshPostedInventory} />}
         {canReadProcurement && (view === "suppliers" || view === "procurement") &&
-          <Procurement key={view} initialTab={view === "suppliers" ? "suppliers" : undefined} manageable={account.permissions.includes("procurement.manage")}
+          <Procurement key={view + initialFilter} initialStatus={initialFilter} initialTab={view === "suppliers" ? "suppliers" : undefined} manageable={account.permissions.includes("procurement.manage")}
             approvable={account.permissions.includes("procurement.approve")} receivable={Boolean(canPostStock)}
             photos={data.attachments} locations={data.organization.locations} onExpired={expireSession}
             onAttachment={(record) => setAttachmentView({ record })} attachOnSave={attachOnSave} onStockChanged={refreshPostedInventory} />}
-            {canRead && (view === "assets" || view === "maintenance") && <AssetDirectory key={view} maintenance={view === "maintenance"} locations={data.organization.locations} refresh={assetsRefresh} editable={Boolean(canEditCatalogue)}
+            {canRead && (view === "assets" || view === "maintenance") && <AssetDirectory key={view + initialFilter} initialFilter={initialFilter} maintenance={view === "maintenance"} locations={data.organization.locations} refresh={assetsRefresh} editable={Boolean(canEditCatalogue)}
               manageLifecycle={Boolean(canManageLifecycle)} depreciation={account.permissions.includes("lifecycle.depreciation")}
               photos={data.attachments} onAttachment={(record) => setAttachmentView({ record })} onExpired={expireSession}
               attachOnSave={attachOnSave} onStockChanged={refreshPostedInventory} />}
@@ -427,19 +491,22 @@ export function SharedWorkspace() {
         {canRead && view === "reports" && <SharedReports categories={data.categories} onPreview={setPreview} onExpired={expireSession} />}
         {canRead && categoryView && <>
           <section className={card + " grid gap-2 p-5"} aria-label="Category hierarchy">
+            <SearchField label="Search categories" value={categoryQuery} onChange={setCategoryQuery} />
             {mainCategories(data.categories).map((main) => {
               const children = data.categories.filter((entry) => entry.parentId === main.id);
-              return <details key={main.id} className="rounded-xl border border-line px-4 py-3" open={view === "subcategories"}>
-                <summary className="cursor-pointer font-bold">{main.name} <span className="text-xs font-medium text-muted">({children.length})</span></summary>
-                <ul className="mt-3 grid gap-1 border-l border-line pl-4 text-sm">{children.map((entry) => <li key={entry.id}>{entry.name}</li>)}</ul>
+              if (!matchesQuery(categoryQuery, main.name) && !children.some((child) => matchesQuery(categoryQuery, child.name))) return null;
+              return <details key={main.id} className="rounded-lg border border-line px-4 py-3" open={view === "subcategories" || Boolean(categoryQuery.trim())}>
+                <summary className="cursor-pointer text-sm font-bold wrap-break-word">{main.name} <span className="text-xs font-medium text-muted">({children.length})</span></summary>
+                <ul className="mt-3 grid gap-1 border-l border-line pl-4 text-sm">{children.map((entry) => <li key={entry.id} className="wrap-break-word">{entry.name}</li>)}</ul>
                 {!children.length && <p className="mt-2 text-sm text-muted">No subcategories yet.</p>}
               </details>;
             })}
-            {!mainCategories(data.categories).length && <Empty>No main categories yet.</Empty>}
+            {!data.categories.some((entry) => matchesQuery(categoryQuery, entry.name)) &&
+              <Empty>{categoryQuery ? "No categories match your search." : "No main categories yet."}</Empty>}
           </section>
             {canEditCatalogue && <details key={view} open className={card + " p-4"}>
               <summary className="cursor-pointer font-semibold">Manage main categories and subcategories</summary>
-              <form onSubmit={createCategory} aria-label="Add category" className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <form onSubmit={createCategory} aria-label="Add category" className="mt-3 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                 <Field label="Category name"><input name="name" className={fieldClass} maxLength={90} required /></Field>
                 {view === "subcategories" && <Field label="Parent category"><select name="parentId" className={fieldClass} required defaultValue="">
                   <option value="">Select a main category</option>
@@ -447,7 +514,7 @@ export function SharedWorkspace() {
                 </select></Field>}
                 <button className={primary} disabled={busy}>Save category</button>
               </form>
-              <form onSubmit={renameCategory} aria-label="Rename category" className="mt-3 grid items-end gap-3 border-t border-line pt-3 sm:grid-cols-[1fr_1fr_auto]">
+              <form onSubmit={renameCategory} aria-label="Rename category" className="mt-3 grid items-end gap-3 border-t border-line pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                 <Field label="Category to rename"><select name="categoryId" className={fieldClass} defaultValue="" required>
                   <option value="">Choose a category</option>
                   {data.categories.filter((category) => Boolean(category.parentId) === (view === "subcategories")).map((category) => {
@@ -463,16 +530,23 @@ export function SharedWorkspace() {
         </>}
         {canRead && view === "inventory" && <>
           {canEditCatalogue && <details className={card + " p-5"}><summary className="cursor-pointer font-bold text-brand">New inventory item</summary>
-                <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className="mt-4 grid content-start gap-3">
+                <form onSubmit={createItem} aria-labelledby="create-catalogue-item" className="mt-4 grid content-start gap-4">
                   <h2 id="create-catalogue-item" className="text-lg font-extrabold tracking-tight">Add catalogue item</h2>
                   <InventoryItemFields categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)} />
-                  <button className={primary} disabled={busy}>Add item</button>
+                  <footer className={formFooter}>
+                    <button type="button" className={secondary} disabled={busy} onClick={(event) => {
+                      event.currentTarget.form?.reset();
+                      const details = event.currentTarget.closest("details");
+                      if (details) details.open = false;
+                    }}>Cancel</button>
+                    <button className={primary} disabled={busy}>Add item</button>
+                  </footer>
                 </form>
           </details>}
             <section className={card + " overflow-hidden"} aria-labelledby="live-catalogue">
               <div className="flex flex-wrap items-center justify-between gap-2 p-5">
                 <h2 className="text-lg font-bold" id="live-catalogue">Catalogue</h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button className={secondary} disabled={busy || data.items.page <= 1} onClick={() => void run(async () => setData(await readData(account, data.items.page - 1)))}>Previous</button>
                   <span className="text-xs text-muted">Page {data.items.page}</span>
                   <button className={secondary} disabled={busy || !data.items.hasMore} onClick={() => void run(async () => setData(await readData(account, data.items.page + 1)))}>Next</button>
@@ -484,11 +558,11 @@ export function SharedWorkspace() {
                     event.preventDefault();
                     filterCatalogue({ ...catalogueFilter, search: catalogueQuery.trim().slice(0, 120) });
                   }}>
-                    <SearchField label="Search shared catalogue" value={catalogueQuery} onChange={setCatalogueQuery} placeholder="Search item, code, or category" />
+                    <SearchField label="Search shared catalogue" value={catalogueQuery} onChange={setCatalogueQuery} placeholder="Item, code or category" />
                     <button className={secondary} disabled={busy}>Search</button>
                   </form>
                 }
-                  summary={data.items.rows.length + " items on this page"}
+                  summary={data.items.rows.length + (data.items.rows.length === 1 ? " item" : " items") + " on this page"}
                   onReset={catalogueQuery.trim() || Object.values(catalogueFilter).some(Boolean) ? () => { setCatalogueQuery(""); filterCatalogue(emptyCatalogueFilter); } : undefined}
                   filters={<>
                     <CategoryFields categories={data.categories} main={catalogueFilter.main} sub={catalogueFilter.sub}
@@ -509,16 +583,25 @@ export function SharedWorkspace() {
                   </>}
                 />
               </div>
-              <Table name="Shared catalogue" empty={Object.values(catalogueFilter).some(Boolean) ? "No catalogue items match your filters." : "No catalogue items yet."} headers={["Code", "Item", "Main category", "Subcategory", "Tracking", "Available", "Stock value", ...(data.attachments ? ["Files"] : [])]}
-                rows={data.items.rows.map((item) => {
-                  const { main, sub } = categoryPath(data.categories, item.categoryId);
-                  return [item.code, <button key="item" className="text-left font-bold text-brand hover:underline" disabled={busy} onClick={() => openItem(item.id)}>{item.name}</button>,
-                    main?.name ?? item.category, sub?.name ?? "None", item.kind === "consumable" ? "Consumable" : item.serialized ? "Serialized" : "Fixed asset",
-                    item.minimumStock > 0 && item.available <= item.minimumStock ? <span key="low-stock" className="flex flex-wrap items-center gap-2">{item.available}<Badge tone="amber">Low stock</Badge></span> : item.available,
-                    item.unitCostMinor != null && item.currency ? moneyLabel(BigInt(item.unitCostMinor) * BigInt(item.available), item.currency) : "Unpriced",
-                  ...(data.attachments ? [<button key="attachments" className={secondary} aria-label={"Attachments for " + item.name}
-                    onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button>] : [])];
-                })} />
+              <DataTable name="Shared catalogue" rows={data.items.rows} rowKey={(item) => item.id} customize paged
+                empty={Object.values(catalogueFilter).some(Boolean) ? "No catalogue items match your filters." : "No catalogue items yet."}
+                columns={[
+                  { label: "Code", value: (item) => item.code },
+                  { label: "Item", value: (item) => item.name, cell: (item) =>
+                    <button className="text-left font-bold text-brand hover:underline" disabled={busy} onClick={() => openItem(item.id)}>{item.name}</button> },
+                  { label: "Main category", value: (item) => categoryPath(data.categories, item.categoryId).main?.name ?? item.category },
+                  { label: "Subcategory", value: (item) => categoryPath(data.categories, item.categoryId).sub?.name ?? "None" },
+                  { label: "Tracking", value: (item) => item.kind === "consumable" ? "Consumable" : item.serialized ? "Serialized" : "Fixed asset" },
+                  { label: "Available", numeric: true, value: (item) => item.available, cell: (item) =>
+                    <span className="inline-flex items-center gap-2">{item.available}
+                      {item.minimumStock > 0 && item.available <= item.minimumStock && <Badge tone="amber">Low stock</Badge>}
+                    </span> },
+                  { label: "Stock value", numeric: true, cell: (item) =>
+                    item.unitCostMinor != null && item.currency ? moneyLabel(BigInt(item.unitCostMinor) * BigInt(item.available), item.currency) : "Unpriced" },
+                  ...(data.attachments ? [{ label: "Files", cell: (item: Item) =>
+                    <button className={secondary} aria-label={"Attachments for " + item.name}
+                      onClick={() => setAttachmentView({ record: { type: "item", id: item.id, title: item.name } })}>Attachments</button> }] : []),
+                ]} />
             </section>
 
         </>}
@@ -558,19 +641,38 @@ export function SharedWorkspace() {
         </form>}
         {canRead && (stockPage || view === "dashboard") && (
           <section className={card + " overflow-hidden"}>
-              <h2 className="px-5 pt-5 text-lg font-extrabold tracking-tight">Recent stock movements</h2>
+              <h2 className="px-5 pt-5 text-lg font-bold tracking-tight">Recent stock movements</h2>
               <FilterToolbar search={<SearchField label="Search recent movements" placeholder="Search item, reference or notes" value={movementQuery} onChange={setMovementQuery} />}
-                summary={movements.length + " of " + data.movements.length + " movements"}
-                onReset={movementQuery.trim() || movementType ? () => { setMovementQuery(""); setMovementType(""); } : undefined}
-                filters={<Field label="Movement type">
+                summary={movements.length + " of " + data.movements.length + (data.movements.length === 1 ? " movement" : " movements")}
+                onReset={movementQuery.trim() || movementType || movementFrom || movementThrough ? () => {
+                  setMovementQuery(""); setMovementType(""); setMovementFrom(""); setMovementThrough("");
+                } : undefined}
+                filters={<><Field label="Movement type">
                   <select value={movementType} className={fieldClass} onChange={(event) => setMovementType(event.target.value)}>
                     <option value="">All movements</option>{Object.entries(movementLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
-                </Field>} />
-              <Table name="Recent stock movements" empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."} headers={["Item", "Movement", "Quantity", "Date", "Reference", ...(data.attachments ? ["Files"] : [])]}
-                rows={movements.map((movement) => [movement.item, movementLabels[movement.action] ?? movement.action, movement.quantity, movement.postingDate, <div key="reference" className="min-w-32 wrap-break-word">{movement.reference}{movement.notes && <p className="mt-1 text-muted whitespace-pre-wrap">{movement.notes}</p>}</div>,
-                  ...(data.attachments ? [movement.workflowEvidence ? "See source record" : <button key="attachments" className={secondary} aria-label={"Attachments for " + movement.reference}
-                    onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button>] : [])])} />
+                </Field>
+                  <Field label="From date"><input type="date" className={fieldClass} value={movementFrom} max={movementThrough || undefined}
+                    onChange={(event) => setMovementFrom(event.target.value)} /></Field>
+                  <Field label="Through date"><input type="date" className={fieldClass} value={movementThrough} min={movementFrom || undefined}
+                    onChange={(event) => setMovementThrough(event.target.value)} /></Field>
+                </>} />
+              {movementThrough && movementFrom > movementThrough && <p role="alert" className="px-5 pb-3 text-sm text-danger">Choose a valid date range.</p>}
+              <DataTable name="Recent stock movements" rows={movements} rowKey={(movement) => movement.id}
+                empty={movementQuery || movementType ? "No movements match your filters." : "No recent stock movements."}
+                columns={[
+                  { label: "Item", value: (movement) => movement.item },
+                  { label: "Movement", value: (movement) => movementLabels[movement.action] ?? movement.action },
+                  { label: "Quantity", numeric: true, value: (movement) => movement.quantity },
+                  { label: "Date", value: (movement) => movement.postingDate },
+                  { label: "Reference", value: (movement) => movement.reference, cell: (movement) =>
+                    <div className="min-w-32 wrap-break-word">{movement.reference}
+                      {movement.notes && <p className="mt-1 text-muted whitespace-pre-wrap">{movement.notes}</p>}
+                    </div> },
+                  ...(data.attachments ? [{ label: "Files", cell: (movement: Movement) => movement.workflowEvidence ? "See source record" :
+                    <button className={secondary} aria-label={"Attachments for " + movement.reference}
+                      onClick={() => setAttachmentView({ record: { type: "movement", id: movement.id, title: movement.reference } })}>Attachments</button> }] : []),
+                ]} />
             </section>
         )}
       </SharedShell>}
@@ -580,7 +682,7 @@ export function SharedWorkspace() {
           {notice && <p className="mb-3 text-sm text-success" role="status">{notice}</p>}
           {itemEditing ? <form onSubmit={saveItem} className="grid gap-3">
             <InventoryItemFields key={itemDetail.revision} record={itemDetail} categories={data.categories} locations={data.organization.locations} photo={Boolean(data.attachments && canUpload)} />
-            <div className="flex flex-wrap gap-2">
+            <div className={formFooter}>
               <button className={primary} disabled={busy}>Save item details</button>
               <button type="button" className={secondary} disabled={busy} onClick={() => setItemEditing(false)}>Cancel</button>
             </div>
@@ -598,7 +700,7 @@ export function SharedWorkspace() {
             <div className="flex flex-wrap gap-2">
               {canEditCatalogue && !itemDetail.archivedAt && <button type="button" className={primary} disabled={busy} onClick={() => { setNotice(""); setItemEditing(true); }}>Edit item</button>}
               {canEditCatalogue && <button type="button" className={secondary} disabled={busy || (!itemDetail.archivedAt && itemDetail.held !== 0)}
-                onClick={archiveItem}>{itemDetail.archivedAt ? "Restore item" : "Archive item"}</button>}
+                onClick={() => { if (itemDetail.archivedAt || window.confirm("Archive " + itemDetail.name + "?")) archiveItem(); }}>{itemDetail.archivedAt ? "Restore item" : "Archive item"}</button>}
               {data.attachments && <button type="button" className={secondary} onClick={() => setAttachmentView({ record: { type: "item", id: itemDetail.id, title: itemDetail.name } })}>Item photos</button>}
             </div>
           </div>}
@@ -611,17 +713,5 @@ export function SharedWorkspace() {
             attachmentView.record.type === "handover" || attachmentView.record.type === "return" ? canPostHandovers : canUpload)} onClose={() => setAttachmentView(undefined)} />
       )}
     </>
-  );
-}
-
-function Table({ name, headers, rows, empty = "No records yet." }: { name: string; headers: string[]; rows: ReactNode[][]; empty?: string }) {
-  if (!rows.length) return <Empty>{empty}</Empty>;
-  return (
-    <div className="overflow-x-auto">
-      <table aria-label={name} className="w-full text-left text-sm">
-        <thead className="bg-canvas text-[11px] font-bold tracking-wide text-muted uppercase"><tr>{headers.map((label) => <th key={label} scope="col" className="px-4 py-3 whitespace-nowrap">{label}</th>)}</tr></thead>
-        <tbody className="divide-y divide-line">{rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column} className="px-4 py-3">{value}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
   );
 }

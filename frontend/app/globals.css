@@ -3,20 +3,20 @@
 @theme {
   --font-sans: "Manrope Variable", "Segoe UI Variable", "Segoe UI", "Trebuchet MS", sans-serif;
   --font-mono: "Cascadia Mono", ui-monospace, monospace;
-  --color-canvas: #f3f5fc;
+  --color-canvas: #f4f6fb;
   --color-surface: #ffffff;
   --color-ink: #101735;
   --color-muted: #455377;
   --color-soft: #596688;
-  --color-line: #d7def0;
-  --color-brand: #0039fd;
-  --color-brand-hover: #002cc7;
+  --color-line: #dce2ed;
+  --color-brand: #234fda;
+  --color-brand-hover: #193fae;
   --color-tint: #e8edff;
   --color-navy: #101943;
   --color-navy-deep: #070c29;
   --color-sidebar-text: #bac5ec;
   --color-sidebar-hover: #14214d;
-  --color-sidebar-active: #1a2c66;
+  --color-sidebar-active: #213668;
   --color-success: #16674b;
   --color-success-bg: #e7f6ed;
   --color-warning: #88520c;
@@ -36,7 +36,11 @@
     from { opacity: 0; }
     to { opacity: 1; }
   }
-  --shadow-panel: 0 1px 2px #070c2908, 0 9px 22px #070c2906;
+  --shadow-panel: 0 1px 2px #070c2908, 0 4px 12px #070c2904;
+  --animate-page: page-in 160ms ease-out;
+  @keyframes page-in {
+    from { opacity: 0; transform: translateY(3px); }
+  }
 }
 
 @layer base {
@@ -53,13 +57,64 @@
   @media (prefers-reduced-motion: no-preference) {
     dialog[open] { animation: dialog-in 200ms ease-out; }
     dialog[open][data-placement="left"] { animation-name: drawer-in; }
+    dialog[open][data-placement="right"] { animation-name: drawer-in-right; }
     dialog[open]::backdrop { animation: confirm 200ms ease-out; }
   }
   @keyframes dialog-in {
     from { opacity: 0; transform: translateY(0.4rem); }
   }
+  @keyframes drawer-in-right {
+    from { transform: translateX(100%); }
+  }
   @keyframes drawer-in {
     from { transform: translateX(-100%); }
+  }
+}
+
+@layer components {
+  [data-workspace] :where(h2, h3) { letter-spacing: -0.02em; }
+  [data-workspace] :where(input, select, textarea) { min-width: 0; }
+  [data-workspace] :where(input, select, textarea):disabled { background-color: var(--color-canvas); color: var(--color-muted); }
+  [data-workspace] :where(button, summary, a) { touch-action: manipulation; }
+  [data-workspace] :where(summary) { transition: color 150ms; }
+  [data-workspace] :where(main summary:hover) { color: var(--color-brand); }
+  [data-workspace] :where(table) { font-size: 0.875rem; line-height: 1.45; }
+  [data-workspace] table :where(th) {
+    background: var(--color-canvas);
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 750;
+    text-transform: none;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  [data-workspace] table :where(td) { vertical-align: middle; overflow-wrap: anywhere; }
+  [data-workspace] tbody :where(tr) { transition: background-color 120ms; }
+  [data-workspace] tbody :where(tr:hover, tr:focus-within) { background: var(--color-canvas); }
+  [data-workspace] table :where(td:first-child, th:first-child) { padding-left: 1.25rem; }
+  [data-workspace] table :where(td:last-child, th:last-child) { padding-right: 1.25rem; }
+  [data-workspace] :where([role="alert"], [role="status"]) { overflow-wrap: anywhere; }
+  [data-workspace] :where([role="alert"]) { animation: confirm 160ms ease-out; }
+  [data-workspace] :where([data-field]:has(:required) > label)::after {
+    content: " *";
+    color: var(--color-danger);
+  }
+  [data-workspace] :where(input:focus-visible, select:focus-visible, textarea:focus-visible) {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 1px;
+  }
+  [data-workspace] :where(details) > summary { scroll-margin-top: 5rem; }
+  [data-workspace] :where(dialog) { overscroll-behavior: contain; }
+  [data-workspace] :where(nav[aria-label$="workspace"], nav[aria-label="Procurement sections"]) button {
+    font-size: 0.875rem;
+    box-shadow: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-workspace] details::details-content {
+      transition: opacity 150ms, content-visibility 150ms allow-discrete;
+      opacity: 0;
+    }
+    [data-workspace] details[open]::details-content { opacity: 1; }
   }
 }
 

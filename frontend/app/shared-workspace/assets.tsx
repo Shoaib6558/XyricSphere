@@ -1,5 +1,4 @@
-"use client";
-
+import { DataTable } from "./data-table";
 import { useEffect, useState } from "react";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
@@ -18,13 +17,13 @@ const custodyLabels: Record<string, string> = { available: "Available", assigned
 const eventLabels: Record<string, string> = { "asset.registered": "Registered on receipt", "asset.updated": "Details updated", "asset.assigned": "Assigned to employee", "asset.returned.good": "Returned in good condition", "asset.returned.damaged": "Returned damaged", "asset.returned.under_repair": "Returned for repair", "asset.returned.missing": "Reported missing", "asset.returned.lost": "Reported lost" };
 type AssetPage = { rows: Asset[]; page: number; hasMore: boolean };
 
-export function AssetDirectory({ maintenance, locations, refresh, editable, manageLifecycle, depreciation, photos, attachOnSave, onStockChanged, onAttachment, onExpired }: {
-  maintenance: boolean; locations: InventoryLocation[]; refresh: number; editable: boolean; manageLifecycle: boolean; depreciation: boolean; photos: boolean;
+export function AssetDirectory({ initialFilter, maintenance, locations, refresh, editable, manageLifecycle, depreciation, photos, attachOnSave, onStockChanged, onAttachment, onExpired }: {
+  initialFilter: string; maintenance: boolean; locations: InventoryLocation[]; refresh: number; editable: boolean; manageLifecycle: boolean; depreciation: boolean; photos: boolean;
   attachOnSave: (record: AttachmentRecord, file: FormDataEntryValue | undefined) => Promise<void>; onStockChanged: () => void;
   onAttachment: (record: AttachmentRecord) => void; onExpired: () => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [custody, setCustody] = useState("");
+  const [search, setSearch] = useState(initialFilter in custodyLabels ? "" : initialFilter);
+  const [custody, setCustody] = useState(initialFilter in custodyLabels ? initialFilter : "");
   const [location, setLocation] = useState("");
   const [page, setPage] = useState(1);
   const [results, setResults] = useState<AssetPage>();
@@ -86,19 +85,19 @@ export function AssetDirectory({ maintenance, locations, refresh, editable, mana
     />
     {listError && <p className="px-5 pb-4 text-sm text-danger" role="alert">{listError}</p>}
     {error && !details && <p className="px-5 pb-4 text-sm text-danger" role="alert">{error}</p>}
-    {rows.length ? <div className="overflow-x-auto">
-      <table className="w-full min-w-[32rem] text-left text-sm" aria-label="Individual assets">
-        <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>
-          {["Asset code", "Serial number", "Catalogue item", "Receipt", "Location", "Custody"].map((label) => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
-        </tr></thead>
-        <tbody className="divide-y divide-line">{rows.map((asset) => <tr key={asset.id}>
-          <td className="px-4 py-3"><button type="button" className="font-bold text-brand hover:underline" disabled={busy}
-            onClick={() => void open(asset.id)}>{asset.code}</button></td>
-          <td className="px-4 py-3">{asset.serialNumber}</td><td className="px-4 py-3">{asset.item}</td>
-          <td className="px-4 py-3">{asset.receiptReference}</td><td className="px-4 py-3">{asset.location || "—"}</td><td className="px-4 py-3"><Badge tone={asset.custody === "available" ? "green" : "neutral"}>{custodyLabels[asset.custody]}</Badge></td>
-        </tr>)}</tbody>
-      </table>
-    </div> : !loading && !listError && <Empty>{search || location || custody ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}</Empty>}
+    {!listError && <DataTable name="Individual assets" rows={rows} rowKey={(asset) => asset.id} loading={loading} paged customize
+      empty={search || location || custody ? "No assets match your filters." : "Post a serialized receipt to register individual assets."}
+      columns={[
+        { label: "Asset code", value: (asset) => asset.code, cell: (asset) =>
+          <button type="button" className="font-bold text-brand hover:underline" disabled={busy} onClick={() => void open(asset.id)}>{asset.code}</button> },
+        { label: "Serial number", value: (asset) => asset.serialNumber },
+        { label: "Catalogue item", value: (asset) => asset.item },
+        { label: "Receipt", value: (asset) => asset.receiptReference },
+        { label: "Location", value: (asset) => asset.location },
+        { label: "Custody", value: (asset) => custodyLabels[asset.custody], cell: (asset) =>
+          <Badge tone={asset.custody === "available" ? "green" : asset.custody === "under_repair" ? "amber" : "neutral"}>{custodyLabels[asset.custody]}</Badge> },
+        { label: "Warranty expiry", value: (asset) => asset.warrantyUntil },
+      ]} />}
     {(page > 1 || results?.hasMore) && <div className="flex items-center justify-end gap-2 border-t border-line p-4 text-sm">
       <button className={secondary} disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page}</span>
@@ -117,14 +116,14 @@ export function AssetDirectory({ maintenance, locations, refresh, editable, mana
           <button className={secondary} onClick={() => onAttachment({ type: "asset", id: details.id, title: details.code })}>Asset photos</button>
           <button className={secondary} onClick={() => onAttachment({ type: "movement", id: details.receiptId, title: details.receiptReference })}>Receipt attachments</button>
         </div>}
-        {editable && <form key={details.revision} className="grid gap-2" onSubmit={(event) => {
+        {editable && <form key={details.revision} className="grid gap-3 border-t border-line pt-4" onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
           void open(details.id, { revision: details.revision, warrantyUntil: values.get("warrantyUntil") || null, notes: values.get("notes") || null });
         }}>
           <Field label="Update warranty expiry"><input className={fieldClass} name="warrantyUntil" type="date" defaultValue={details.warrantyUntil ?? ""} /></Field>
           <Field label="Asset notes"><textarea className={fieldClass} name="notes" defaultValue={details.notes ?? ""} rows={2} maxLength={1000} /></Field>
-          <div><button className={primary} disabled={busy}>Save asset details</button></div>
+          <div className="flex flex-wrap justify-end gap-2"><button className={secondary} type="reset" disabled={busy}>Reset changes</button><button className={primary} disabled={busy}>Save asset details</button></div>
         </form>}
         <Lifecycle key={details.id} asset={details} manage={manageLifecycle} depreciation={depreciation} photos={photos}
           onExpired={onExpired} onAttachment={onAttachment} attachOnSave={attachOnSave}

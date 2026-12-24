@@ -30,6 +30,8 @@ export function SharedValuation({ categories, rows }: { categories: Category[]; 
   }
   const groups = [...categoryValues].sort((left, right) => left[1] > right[1] ? -1 : left[1] < right[1] ? 1 : left[0].localeCompare(right[0]));
   const biggest = groups[0]?.[1] ?? 0n;
+  const total = assets + consumables;
+  const share = total ? Number(assets * 1000n / total) / 10 : 0;
   return (
     <section className={card + " overflow-hidden"} aria-labelledby="shared-valuation">
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
@@ -58,10 +60,21 @@ export function SharedValuation({ categories, rows }: { categories: Category[]; 
       </div>
       {groups.length ? (
         <div className="p-5">
+          {total > 0n && <div className="mb-5 flex items-center gap-4 border-b border-line pb-4">
+            <div aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-full"
+              style={{ background: "conic-gradient(var(--color-chart-blue) " + share + "%, var(--color-chart-jade) 0)" }}>
+              <div className="size-14 rounded-full bg-surface" />
+            </div>
+            <div className="grid gap-1.5 text-sm">
+              <h3 className="font-bold">Share of priced inventory</h3>
+              <span className="flex items-center gap-2"><i className="size-2 rounded-full bg-chart-blue" />Fixed assets {share}%</span>
+              <span className="flex items-center gap-2"><i className="size-2 rounded-full bg-chart-jade" />Consumables {Number((100 - share).toFixed(1))}%</span>
+            </div>
+          </div>}
           <h3 className="text-sm font-bold">Value by main category</h3>
-          <ul className="mt-2 grid gap-2 sm:grid-cols-2 sm:gap-x-6">
-            {groups.map(([name, value]) => <li key={name} className="grid min-w-0 gap-1 bg-canvas px-3 py-2.5 text-xs">
-              <div className="flex flex-wrap justify-between gap-1"><span>{name}</span><strong className="tabular-nums">{moneyLabel(value, currency)}</strong></div>
+          <ul className="mt-3 grid gap-3">
+            {groups.map(([name, value]) => <li key={name} className="grid min-w-0 gap-1.5 text-xs">
+              <div className="flex flex-wrap justify-between gap-1"><span className="wrap-break-word">{name}</span><strong className="tabular-nums">{moneyLabel(value, currency)}</strong></div>
               <div className="h-1.5 rounded-full bg-line" aria-hidden="true"><div className="h-full rounded-full bg-chart-blue" style={{ width: biggest ? Number(value * 1000n / biggest) / 10 + "%" : "0%" }} /></div>
             </li>)}
           </ul>

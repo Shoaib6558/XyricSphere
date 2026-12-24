@@ -1,5 +1,4 @@
-"use client";
-
+import { DataTable } from "./data-table";
 import { useRef, useState } from "react";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { Badge, card, Dialog, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
@@ -22,14 +21,14 @@ const tabs = { requests: "Purchase requests", orders: "Purchase orders", supplie
 const requestStatus = { submitted: "Awaiting approval", approved: "Approved", rejected: "Rejected" };
 const orderStatus = { open: "Open", complete: "Fully received", closed: "Closed early" };
 
-export function Procurement({ initialTab, manageable, approvable, receivable, photos, locations, onExpired, onAttachment, attachOnSave, onStockChanged }: {
-  initialTab?: Tab; manageable: boolean; approvable: boolean; receivable: boolean; photos: boolean; locations: InventoryLocation[];
+export function Procurement({ initialTab, initialStatus = "", manageable, approvable, receivable, photos, locations, onExpired, onAttachment, attachOnSave, onStockChanged }: {
+  initialTab?: Tab; initialStatus?: string; manageable: boolean; approvable: boolean; receivable: boolean; photos: boolean; locations: InventoryLocation[];
   onExpired: () => void; onAttachment: (target: AttachmentRecord) => void; attachOnSave: (target: AttachmentRecord, file?: FormDataEntryValue) => Promise<void>;
   onStockChanged: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab ?? (receivable && !manageable && !approvable ? "orders" : "requests"));
+  const [tab, setTab] = useState<Tab>(initialStatus ? "requests" : initialTab ?? (receivable && !manageable && !approvable ? "orders" : "requests"));
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(initialStatus);
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
   const [view, setView] = useState<View>();
@@ -39,6 +38,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
   const occupied = useRef(false);
   const query = new URLSearchParams({ page: String(page), search });
   if (status && tab !== "suppliers") query.set("status", status);
+  if (status && tab === "suppliers") query.set("active", status);
   const requests = useWorkflowData<Page<RequestSummary>>(tab === "requests" ? "/procurement/requests?" + query : undefined, onExpired, version);
   const orders = useWorkflowData<Page<OrderSummary>>(tab === "orders" ? "/procurement/orders?" + query : undefined, onExpired, version);
   const suppliers = useWorkflowData<Page<Supplier>>(tab === "suppliers" ? "/procurement/suppliers?" + query : undefined, onExpired, version);
@@ -95,29 +95,31 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
     <FilterToolbar search={<SearchField label={"Search " + tabs[tab].toLowerCase()} value={search}
       onChange={(text) => { setSearch(text.slice(0, 120)); setPage(1); }} />}
       summary={list.loading ? "Loading…" : (list.data?.rows.length ?? 0) + " records on this page"}
-      filters={tab !== "suppliers" && <Field label="Procurement status"><select className={fieldClass} value={status}
+      onReset={search || status ? () => { setSearch(""); setStatus(""); setPage(1); } : undefined}
+      filters={<Field label="Procurement status"><select className={fieldClass} value={status}
         onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
         <option value="">All statuses</option>
-        {Object.entries(tab === "requests" ? requestStatus : orderStatus).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(tab === "requests" ? requestStatus : tab === "orders" ? orderStatus : { true: "Active" }).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></Field>} />
     {list.error ? <p className="px-5 pb-4 text-sm text-danger" role="alert">{list.error}</p> :
-      list.data?.rows.length ? <ul className="divide-y divide-line border-t border-line">
-        {tab === "requests" && requests.data?.rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-          <div><button className="font-bold text-brand hover:underline" disabled={busy} onClick={() => void run(() => loadRequest(row.id))}>{row.code}</button>
-            <p className="text-xs text-muted">{row.requestDate} · {row.actor}{row.orderCode ? " · " + row.orderCode : ""}</p></div>
-          <Badge tone={row.status === "submitted" ? "amber" : row.status === "approved" ? "green" : "neutral"}>{requestStatus[row.status]}</Badge>
-        </li>)}
-        {tab === "orders" && orders.data?.rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-          <div><button className="font-bold text-brand hover:underline" disabled={busy} onClick={() => void run(() => loadOrder(row.id))}>{row.code}</button>
-            <p className="text-xs text-muted">{row.supplierName} · {row.orderDate} · {row.requestCode}</p></div>
-          <Badge tone={row.status === "open" ? "amber" : row.status === "complete" ? "green" : "neutral"}>{orderStatus[row.status]}</Badge>
-        </li>)}
-        {tab === "suppliers" && suppliers.data?.rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-          <div><button className="font-bold text-brand hover:underline" disabled={busy} onClick={() => { setError(""); setNotice(""); setView({ type: "supplier", record: row }); }}>{row.name}</button>
-            <p className="text-xs text-muted">{row.code}</p></div>
-          <Badge tone={row.archivedAt ? "neutral" : "green"}>{row.archivedAt ? "Archived" : "Active"}</Badge>
-        </li>)}
-      </ul> : !list.loading && <Empty>No records match this view.</Empty>}
+      <DataTable<RequestSummary | OrderSummary | Supplier> key={tab} name={tabs[tab]} loading={list.loading} paged rowKey={(row) => row.id} empty="No records match this view."
+        rows={tab === "requests" ? requests.data?.rows ?? [] : tab === "orders" ? orders.data?.rows ?? [] : suppliers.data?.rows ?? []}
+        columns={[
+          { label: tab === "suppliers" ? "Supplier" : "Reference", value: (row) => "name" in row ? row.name : row.code,
+            cell: (row) => <button className="font-bold text-brand hover:underline" disabled={busy} onClick={() => {
+              if ("name" in row) { setError(""); setNotice(""); setView({ type: "supplier", record: row }); }
+              else void run(() => "requestDate" in row ? loadRequest(row.id) : loadOrder(row.id));
+            }}>{"name" in row ? row.name : row.code}</button> },
+          { label: tab === "suppliers" ? "Code" : tab === "requests" ? "Requested by" : "Supplier",
+            value: (row) => "name" in row ? row.code : "requestDate" in row ? row.actor : row.supplierName },
+          { label: tab === "suppliers" ? "Contact" : "Date", value: (row) => "name" in row ? row.email || row.phone : "requestDate" in row ? row.requestDate : row.orderDate },
+          { label: "Status", value: (row) => "name" in row ? row.archivedAt ? "Archived" : "Active" : "requestDate" in row ? requestStatus[row.status] : orderStatus[row.status],
+            cell: (row) => "name" in row ? <Badge tone={row.archivedAt ? "neutral" : "green"}>{row.archivedAt ? "Archived" : "Active"}</Badge> :
+              <Badge tone={row.status === "submitted" || row.status === "open" ? "amber" : row.status === "approved" || row.status === "complete" ? "green" : "neutral"}>
+                {"requestDate" in row ? requestStatus[row.status] : orderStatus[row.status]}
+              </Badge> },
+          { label: tab === "suppliers" ? "Phone" : "Related record", value: (row) => "name" in row ? row.phone : "requestDate" in row ? row.orderCode : row.requestCode },
+        ]} />}
     {(page > 1 || list.data?.hasMore) && <div className="flex flex-wrap justify-end gap-2 border-t border-line p-4">
       <button className={secondary} disabled={list.loading || page === 1} onClick={() => setPage(page - 1)}>Previous records</button>
       <button className={secondary} disabled={list.loading || !list.data?.hasMore} onClick={() => setPage(page + 1)}>Next records</button>
@@ -138,7 +140,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
           {view.record.notes && <div><dt className="font-semibold">Notes</dt><dd>{view.record.notes}</dd></div>}
         </dl>}
         {manageable && view.record && <div><button type="button" className={secondary} disabled={busy} onClick={() => void run(async () => {
-          if (!view.record) return;
+          if (!view.record || (!view.record.archivedAt && !window.confirm("Archive " + view.record.name + "?"))) return;
           const supplier = await request<Supplier>("/procurement/suppliers/" + view.record.id + "/archive", "PATCH", {
             archived: !view.record.archivedAt, revision: view.record.revision,
           });
@@ -187,7 +189,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
         <p className="text-sm">{view.record.supplierName} · {view.record.orderDate} · {orderStatus[view.record.status]}</p>
         {view.record.expectedDate && <p className="text-sm">Expected delivery {view.record.expectedDate}</p>}
         {view.record.closeReason && <p className="text-sm">Closed balance · {view.record.closeReason}</p>}
-        <div className="overflow-x-auto"><table aria-label="Order quantities" className="w-full min-w-[25rem] text-left text-sm">
+        <div role="region" aria-label="Order lines" tabIndex={0} className="overflow-x-auto"><table aria-label="Order quantities" className="w-full min-w-[25rem] text-left text-sm">
           <thead className="border-y border-line bg-canvas"><tr>{["Item", "Ordered", "Received", "Remaining", "Unit price"].map((label) =>
             <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
           <tbody className="divide-y divide-line">{view.record.lines.map((line) => <tr key={line.id}>
@@ -215,6 +217,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
         {view.action === "close" && manageable && <form aria-label="Close purchase order" className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!window.confirm("Close the unreceived balance for " + view.record.code + "?")) return;
             const form = new FormData(event.currentTarget);
             void run(async () => {
               await request("/procurement/orders/" + view.record.id + "/close", "POST", { reason: form.get("reason") });
@@ -223,7 +226,7 @@ export function Procurement({ initialTab, manageable, approvable, receivable, ph
             });
           }}>
           <Field label="Closing reason"><textarea className={fieldClass} name="reason" maxLength={500} rows={2} required /></Field>
-          <div><button className={primary} disabled={busy}>Close balance</button></div>
+          <div className="flex flex-wrap justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => setView({ ...view, action: undefined })}>Cancel</button><button className={primary} disabled={busy}>Close balance</button></div>
         </form>}
         {view.record.deliveries.length > 0 && <section aria-label="Goods receipts"><h3 className="mb-2 font-bold">Goods receipts</h3>
           <ul className="divide-y divide-line rounded-xl border border-line px-4">{view.record.deliveries.map((delivery) => <li key={delivery.id} className="grid gap-1 py-2 text-sm">

@@ -8,6 +8,7 @@ import { moneyLabel } from "../prototype/valuation";
 import { printDocument } from "../prototype/workbooks";
 import { CategoryFields } from "../prototype/category-fields";
 import type { InventoryCategory } from "./inventory-fields";
+import { DataTable } from "./data-table";
 import { useWorkflowData } from "./workflow-fields";
 
 type Definition = { key: string; label: string; snapshot: boolean };
@@ -47,8 +48,8 @@ export function SharedReports({ categories, onPreview, onExpired }: {
 
   useEffect(() => {
     const viewport = window.matchMedia("(max-width: 1023px)");
-    const update = () => setCompact(viewport.matches);
-    update();
+    const update = () => { setCompact(viewport.matches); setMenu(false); };
+    setCompact(viewport.matches);
     viewport.addEventListener("change", update);
     return () => viewport.removeEventListener("change", update);
   }, []);
@@ -112,13 +113,13 @@ export function SharedReports({ categories, onPreview, onExpired }: {
       </header>
       <div className="px-2 py-4">{list}</div>
     </aside>}
-    <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-7">
+    <main className="mx-auto w-full max-w-[100rem] min-w-0 px-4 py-5 sm:px-6 lg:px-7">
       {selected ? <div className="mb-5 flex items-center justify-between gap-3">
         <button className={secondary} onClick={() => { setActive(""); setMenu(true); onPreview(false); }}><ArrowLeft className="size-4" />Back to report list</button>
         <strong className="text-sm text-muted">XyricSphere</strong>
       </div> : <>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div><h1 className="text-[2rem] font-extrabold tracking-[-0.052em]">Reports</h1>
+          <div><h1 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-[1.75rem]">Reports</h1>
             <p className="mt-1.5 text-sm font-medium text-muted">Choose a report to preview its data, apply filters, and export the results.</p></div>
           <button className={secondary} onClick={() => setMenu(!menu)}><PanelLeftOpen className="size-4" />{menu ? "Hide report list" : "Show report list"}</button>
         </div>
@@ -131,14 +132,14 @@ export function SharedReports({ categories, onPreview, onExpired }: {
       </>}
         {selected && <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{selected.label}</h3>
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-[1.75rem]">{selected.label}</h1>
             <div className="flex flex-wrap gap-2">
               <button className={secondary} disabled={!report.data?.rows.length} onClick={() => report.data && printDocument(selected.label, headings,
                 report.data.rows.map((row) => cells(row).map((value) => value ?? "")), ["Through " + through, "Page " + page + " · " + report.data.count + " matching rows"])}>Print current page</button>
               <button className={primary} disabled={!report.data?.count || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export CSV"}</button>
             </div>
           </div>
-          <div className="mb-4 grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className={card + " mb-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3"}>
             {!selected.snapshot && <Field label="From date"><input type="date" className={fieldClass} value={from}
               onChange={(event) => { setFrom(event.target.value); setPage(1); }} /></Field>}
             <Field label={selected.snapshot ? "As of date" : "Through date"}><input type="date" className={fieldClass} value={through} required
@@ -153,19 +154,20 @@ export function SharedReports({ categories, onPreview, onExpired }: {
           {(report.error || exportError) && <p role="alert" className="mb-3 text-sm text-danger">{report.error || exportError}</p>}
           {report.loading && path && <p role="status" className="text-sm text-muted">Loading report…</p>}
           {report.data && path && <>
-            <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Report totals">
+            <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-line bg-surface p-4 text-sm font-semibold tabular-nums" aria-label="Report totals">
               <span>{report.data.count} rows</span><span>{report.data.units} units</span>
               {report.data.totals.map((total) => <strong key={total.currency}>{moneyLabel(BigInt(total.amount), total.currency)}</strong>)}
             </div>
-            {report.data.rows.length ? <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-              <table className="w-full min-w-[56rem] text-left text-sm" aria-label={selected.label}>
-                <thead className="bg-tint"><tr>{headings.map((heading) => <th className="px-3 py-2" scope="col" key={heading}>{heading}</th>)}</tr></thead>
-                <tbody className="divide-y divide-line">{report.data.rows.map((row, rowIndex) => <tr key={rowIndex}>
-                  {cells(row).map((value, index) => <td className="max-w-56 px-3 py-2 wrap-break-word" key={headings[index]}>{value || "—"}</td>)}
-                </tr>)}</tbody>
-              </table>
-            </div> : <p className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No records match these filters.</p>}
-            {(page > 1 || report.data.hasMore) && <div className="mt-4 flex items-center justify-end gap-2">
+            <div className={card}>
+              <DataTable key={selected.key} name={selected.label} rows={report.data.rows} rowKey={(_, index) => index}
+                paged customize empty="No records match these filters."
+                columns={headings.map((label, index) => ({
+                  label, numeric: index === 5 || index === 6,
+                  value: (row: Row) => index === 6 ? row.amount : cells(row)[index],
+                  cell: (row: Row) => cells(row)[index] || "—",
+                }))} />
+            </div>
+            {(page > 1 || report.data.hasMore) && <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
               <button className={secondary} disabled={page === 1} onClick={() => setPage(page - 1)}>Previous page</button>
               <span className="text-sm">Page {page}</span>
               <button className={secondary} disabled={!report.data.hasMore} onClick={() => setPage(page + 1)}>Next page</button>

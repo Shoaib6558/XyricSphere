@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
+import { checkResponsiveWorkspace } from "./responsive.browser.mjs";
 
-test("the shared workspace supports organization and employee setup and enforces viewer permissions", { timeout: 60_000 }, async (context) => {
+test("the shared workspace supports organization and employee setup and enforces viewer permissions", { timeout: 180_000 }, async (context) => {
   const { XYRIC_TEST_ORIGIN: origin, XYRIC_TEST_ADMIN_EMAIL: admin, XYRIC_TEST_VIEWER_EMAIL: viewer, XYRIC_TEST_PASSWORD: password } = process.env;
   assert.ok(origin && admin && viewer && password, "Provide the dedicated Phase 2 browser fixture settings.");
   const browser = await chromium.launch();
@@ -56,6 +57,11 @@ test("the shared workspace supports organization and employee setup and enforces
 
   const page = await signIn(admin, { width: 1440, height: 920 });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await page.getByRole("region", { name: "Workspace totals" }).getByRole("button", { name: /Inventory items/ }).click();
+  await page.getByRole("region", { name: "Catalogue" }).waitFor();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("dialog", { name: "My account" }).getByText(admin).waitFor();
+  await page.keyboard.press("Escape");
   await nav.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("navigation", { name: "Settings sections" });
   const findSetting = settings.getByRole("searchbox", { name: "Find a setting" });
@@ -132,6 +138,7 @@ test("the shared workspace supports organization and employee setup and enforces
   await profile.getByLabel("Employment status").selectOption("on_leave");
   await profile.getByRole("button", { name: "Save employee" }).click();
   await profile.getByText("Profile updated", { exact: true }).waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
   await profile.getByRole("button", { name: "Archive employee" }).click();
   await profile.getByText("Employee archived.").waitFor();
   await profile.getByRole("button", { name: "Close dialog" }).click();
@@ -160,6 +167,7 @@ test("the shared workspace supports organization and employee setup and enforces
   await itemForm.getByLabel("Item name").fill("Browser serialized equipment");
   await itemForm.getByLabel("Main category").selectOption({ label: "IT Equipment" });
   await itemForm.getByLabel("Tracking type").selectOption("serialized");
+  await itemForm.getByLabel("Minimum stock").fill("10");
   await itemForm.getByRole("button", { name: "Add item", exact: true }).click();
   await page.getByText("Inventory item created.").waitFor();
   const catalogue = page.getByRole("table", { name: "Shared catalogue" });
@@ -202,6 +210,9 @@ test("the shared workspace supports organization and employee setup and enforces
   const assetRegister = page.getByRole("region", { name: "Individual assets" });
   await assetRegister.getByText("BROWSER-SERIAL-A", { exact: true }).waitFor();
   await assetRegister.getByText("BROWSER-SERIAL-B", { exact: true }).waitFor();
+  await assetRegister.getByRole("button", { name: "Serial number", exact: true }).click();
+  await assetRegister.getByRole("button", { name: "Serial number", exact: true }).click();
+  assert.equal(await assetRegister.getByRole("columnheader", { name: "Serial number" }).getAttribute("aria-sort"), "descending");
   await assetRegister.getByRole("button", { name: "AST-001", exact: true }).click();
   const asset = page.getByRole("dialog", { name: "AST-001" });
   await asset.getByLabel("Asset notes").fill("Recorded browser asset details");
@@ -279,6 +290,7 @@ test("the shared workspace supports organization and employee setup and enforces
   await page.setViewportSize({ width: 1440, height: 920 });
   await order.getByRole("button", { name: "Close unreceived balance" }).click();
   await order.getByLabel("Closing reason").fill("Final unit canceled.");
+  page.once("dialog", (dialog) => dialog.accept());
   await order.getByRole("button", { name: "Close balance", exact: true }).click();
   await order.getByText(/Closed balance · Final unit canceled/).waitFor();
   await order.getByRole("button", { name: "Close dialog" }).click();
@@ -296,6 +308,15 @@ test("the shared workspace supports organization and employee setup and enforces
   await lifecycleAsset.getByText("LFC-002 · Complete repair", { exact: true }).waitFor();
   await lifecycleAsset.getByRole("button", { name: "Close dialog" }).click();
 
+  await nav.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("region", { name: "Workspace totals" }).getByRole("button", { name: /Under maintenance/ }).waitFor();
+  await page.getByRole("button", { name: /Notifications,/ }).click();
+  const notifications = page.getByRole("dialog", { name: "Notifications" });
+  await notifications.getByRole("button", { name: "Mark all as read" }).waitFor();
+  await notifications.getByRole("button", { name: /Low stock/ }).first().waitFor();
+  await notifications.getByRole("button", { name: "Mark all as read" }).click();
+  await notifications.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Notifications, 0 unread" }).waitFor();
   await nav.getByRole("button", { name: "Reports", exact: true }).click();
   const sharedReports = page.getByRole("region", { name: "Shared reports" });
   await sharedReports.getByText("Select a report to preview", { exact: true }).waitFor();
@@ -325,6 +346,7 @@ test("the shared workspace supports organization and employee setup and enforces
   await permissions.getByRole("button", { name: "Save permissions" }).click();
   await page.getByText("Role permissions saved.").waitFor();
 
+  await checkResponsiveWorkspace(page);
   const phone = await signIn(viewer, { width: 390, height: 844 });
   assert.equal(await phone.getByRole("heading", { name: "Catalogue", exact: true }).count(), 0);
   assert.equal(await phone.getByRole("button", { name: "Employees", exact: true }).count(), 0);

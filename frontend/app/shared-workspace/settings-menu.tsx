@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ArrowUpRight } from "lucide-react";
 import { SearchField } from "../prototype/filter-controls";
 import { matchesQuery } from "../prototype/search";
 import { card, Empty } from "../prototype/ui";
@@ -10,6 +10,7 @@ type Section = { view: Screen; label: string; permission?: string; admin?: boole
 const groups: { label: string; sections: Section[] }[] = [
   { label: "Organization", sections: [{ view: "settings", label: "Organization setup" }] },
   { label: "Master data", sections: [
+    { view: "master", label: "Master data overview" },
     { view: "categories", label: "Main categories", permission: "inventory.read" },
     { view: "subcategories", label: "Subcategories", permission: "inventory.read" },
     { view: "inventory", label: "Inventory items", permission: "inventory.read" },
@@ -28,7 +29,8 @@ const groups: { label: string; sections: Section[] }[] = [
 export function settingsSections(permissions: string[], admin: boolean, query = "") {
   return groups.map((group) => ({
     ...group,
-    sections: group.sections.filter((section) => (!section.admin || admin)
+    sections: group.sections.filter((section) => (section.view !== "master" || permissions.some((key) => ["inventory.read", "employee.read", "procurement.read"].includes(key)))
+      && (!section.admin || admin)
       && (!section.permission || permissions.includes(section.permission))
       && matchesQuery(query, section.label, group.label, "Settings")),
   })).filter((group) => group.sections.length);
@@ -59,4 +61,33 @@ export function SettingsMenu({ permissions, admin, view, select }: {
       </SearchResults>
     </nav>
   );
+}
+
+export function MasterData({ permissions, select }: { permissions: string[]; select: (view: Screen) => void }) {
+  const [search, setSearch] = useState("");
+  const available = settingsSections(permissions, false, search).flatMap((group) => group.sections)
+    .filter(({ view }) => !["master", "audit"].includes(view));
+  return <section className={card + " grid gap-4 p-5"} aria-label="Master data directory">
+    <SearchField label="Search master data" value={search} onChange={setSearch} />
+    <div className="grid gap-4 sm:grid-cols-2">
+      {[
+        { title: "Organization", views: ["settings", "departments", "designations", "employees"] },
+        { title: "Inventory and purchasing", views: ["categories", "subcategories", "inventory", "suppliers"] },
+      ].map(({ title, views }) => {
+        const items = available.filter(({ view }) => views.includes(view));
+        return items.length > 0 && <section key={title} className="min-w-0 rounded-lg border border-line">
+          <h2 className="border-b border-line bg-canvas px-4 py-3 font-bold">{title}</h2>
+          <ul className="divide-y divide-line">
+            {items.map(({ view, label }) => <li key={view}>
+              <button className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm font-semibold hover:bg-canvas hover:text-brand"
+                onClick={() => select(view)}>
+                {view === "settings" ? "Branches and locations" : label}<ArrowUpRight className="size-4 shrink-0 text-soft" aria-hidden="true" />
+              </button>
+            </li>)}
+          </ul>
+        </section>;
+      })}
+    </div>
+    {!available.length && <Empty>No matching master data sections.</Empty>}
+  </section>;
 }

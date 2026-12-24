@@ -108,13 +108,14 @@ export function SharedAttachments({ target, canUpload, initial, onClose }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!pending || busy || loading) return;
+    const form = event.currentTarget;
     setBusy(true);
     setError("");
     try {
       await uploadAttachment(target, pending);
       setFiles(await readAttachments(target));
       setPending(undefined);
-      if (field.current) field.current.value = "";
+      form.reset();
     } catch (error) {
       setError(error instanceof Error ? error.message : "The attachment could not be saved.");
     } finally {
@@ -143,7 +144,7 @@ export function SharedAttachments({ target, canUpload, initial, onClose }: {
         })}
       </ul>
       {canUpload && files.length < 5 && (
-        <form className="mt-4 grid gap-3" onSubmit={submit}>
+        <form className="mt-4 grid gap-3 border-t border-line pt-4" onSubmit={submit}>
           {initial && pending === initial && <p className="text-sm text-muted">The record was saved. Retry the attachment upload here.</p>}
           <Field label={documents ? "Add photo or PDF" : "Add photo"}>
             <input ref={field} className={fieldClass} type="file"

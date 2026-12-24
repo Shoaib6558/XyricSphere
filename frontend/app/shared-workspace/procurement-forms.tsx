@@ -36,7 +36,7 @@ export function SupplierForm({ supplier, busy, submit }: { supplier?: Supplier; 
       <Field label="Supplier phone"><input name="phone" type="tel" className={fieldClass} maxLength={40} defaultValue={supplier?.phone ?? ""} /></Field>
     </div>
     <Field label="Supplier notes"><textarea name="notes" className={fieldClass} rows={2} maxLength={1000} defaultValue={supplier?.notes ?? ""} /></Field>
-    <div><button className={primary} disabled={busy}>{supplier ? "Save supplier" : "Add supplier"}</button></div>
+    <footer className={formFooter}><button type="reset" className={secondary} disabled={busy}>Reset changes</button><button className={primary} disabled={busy}>{supplier ? "Save supplier" : "Add supplier"}</button></footer>
   </form>;
 }
 
@@ -69,7 +69,7 @@ export function RequestForm({ busy, onExpired, submit }: { busy: boolean; onExpi
       setLines((current) => [...current, { key, quantity: 1 }]);
     }}>Add request line</button></div>
     <Field label="Request notes"><textarea name="notes" className={fieldClass} rows={2} maxLength={1000} /></Field>
-    <div><button className={primary} disabled={busy || lines.some((line) => !line.item)}>Submit request</button></div>
+    <footer className={formFooter}><button className={primary} disabled={busy || lines.some((line) => !line.item)}>Submit request</button></footer>
   </form>;
 }
 
@@ -102,7 +102,7 @@ export function OrderForm({ purchase, busy, onExpired, submit }: {
       <input name={"price-" + line.id} className={fieldClass} type="number" min="0" max="99999999.99" step="0.01" required />
     </Field>)}
     <Field label="Purchase order notes"><textarea name="notes" className={fieldClass} rows={2} maxLength={1000} /></Field>
-    <div><button className={primary} disabled={busy || !supplier}>Issue purchase order</button></div>
+    <footer className={formFooter}><button className={primary} disabled={busy || !supplier}>Issue purchase order</button></footer>
   </form>;
 }
 

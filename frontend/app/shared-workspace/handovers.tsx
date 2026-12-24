@@ -1,5 +1,4 @@
-"use client";
-
+import { DataTable } from "./data-table";
 import { useRef, useState } from "react";
 import { FilterToolbar, SearchField } from "../prototype/filter-controls";
 import { Badge, card, Dialog, Empty, primary, secondary } from "../prototype/ui";
@@ -12,8 +11,8 @@ import { useWorkflowData, WorkflowPicker, type Page } from "./workflow-fields";
 
 type Panel = "handovers" | "returns" | "clearance";
 
-export function Handovers({ initialPanel = "handovers", editable, consumables, photos, initialEmployee, onExpired, onAttachment, attachOnSave, onStockChanged }: {
-  initialPanel?: Panel; editable: boolean; consumables: boolean; photos: boolean; initialEmployee?: string;
+export function Handovers({ initialPanel = "handovers", initialSearch = "", editable, consumables, photos, initialEmployee, onExpired, onAttachment, attachOnSave, onStockChanged }: {
+  initialPanel?: Panel; initialSearch?: string; editable: boolean; consumables: boolean; photos: boolean; initialEmployee?: string;
   onExpired: () => void; onAttachment: (record: AttachmentRecord) => void;
   attachOnSave: (record: AttachmentRecord, file?: FormDataEntryValue) => Promise<void>;
   onStockChanged: () => void;
@@ -21,7 +20,7 @@ export function Handovers({ initialPanel = "handovers", editable, consumables, p
   const [panel, setPanel] = useState<Panel>(initialEmployee ? "clearance" : initialPanel);
   const [employee, setEmployee] = useState<EmployeeChoice>();
   const [employeeId, setEmployeeId] = useState(initialEmployee);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
   const [detail, setDetail] = useState<Handover>();
@@ -112,21 +111,23 @@ export function Handovers({ initialPanel = "handovers", editable, consumables, p
     {panel !== "clearance" ? <>
       <FilterToolbar search={<SearchField label="Search handovers" placeholder="Employee name, code, or handover" value={search}
         onChange={(value) => { setSearch(value.slice(0, 120)); setPage(1); }} />}
+        onReset={search ? () => { setSearch(""); setPage(1); } : undefined}
         summary={list.loading ? "Loading handovers…" : (list.data?.rows.length ?? 0) + " handover(s) on this page"} />
       {list.error && <p role="alert" className="px-5 pb-4 text-sm text-danger">{list.error}</p>}
-      {list.data?.rows.length ? <div className="overflow-x-auto"><table aria-label={panel === "returns" ? "Handovers awaiting returns" : "Handovers"}
-        className="w-full min-w-[29rem] text-left text-sm">
-        <thead className="border-y border-line bg-canvas text-xs text-muted"><tr>
-          {["Handover", "Employee", "Posting date", "Expected return", "Status"].map((label) => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
-        </tr></thead>
-        <tbody className="divide-y divide-line">{list.data.rows.map((record) => <tr key={record.id}>
-          <td className="px-4 py-3"><button className="font-bold text-brand hover:underline" type="button" disabled={busy} onClick={() => open(record.id)}>{record.code}</button></td>
-          <td className="px-4 py-3">{record.employeeName}<small className="block text-muted">{record.employeeCode}</small></td>
-          <td className="px-4 py-3">{record.postingDate}</td><td className="px-4 py-3">{record.expectedReturnDate || "—"}</td>
-          <td className="px-4 py-3"><Badge tone={record.open ? "amber" : "neutral"}>{record.open ? "Outstanding" : "Closed"}</Badge></td>
-        </tr>)}</tbody>
-      </table></div> : !list.loading && !list.error && <Empty>{panel === "returns" ? "No handovers are awaiting returns." : "No handovers match this view."}</Empty>}
-      {(page > 1 || list.data?.hasMore) && <div className="flex justify-end gap-2 border-t border-line p-4">
+      {!list.error && <DataTable name={panel === "returns" ? "Handovers awaiting returns" : "Handovers"}
+        rows={list.data?.rows ?? []} rowKey={(record) => record.id} loading={list.loading} paged
+        empty={panel === "returns" ? "No handovers are awaiting returns." : "No handovers match this view."}
+        columns={[
+          { label: "Handover", value: (record) => record.code, cell: (record) =>
+            <button className="font-bold text-brand hover:underline" type="button" disabled={busy} onClick={() => open(record.id)}>{record.code}</button> },
+          { label: "Employee", value: (record) => record.employeeName, cell: (record) =>
+            <>{record.employeeName}<small className="block text-muted">{record.employeeCode}</small></> },
+          { label: "Posting date", value: (record) => record.postingDate },
+          { label: "Expected return", value: (record) => record.expectedReturnDate },
+          { label: "Status", value: (record) => record.open ? "Outstanding" : "Closed", cell: (record) =>
+            <Badge tone={record.open ? "amber" : "neutral"}>{record.open ? "Outstanding" : "Closed"}</Badge> },
+        ]} />}
+      {(page > 1 || list.data?.hasMore) && <div className="flex flex-wrap justify-end gap-2 border-t border-line p-4">
         <button className={secondary} disabled={list.loading || page === 1} onClick={() => setPage(page - 1)}>Previous handovers</button>
         <button className={secondary} disabled={list.loading || !list.data?.hasMore} onClick={() => setPage(page + 1)}>Next handovers</button>
       </div>}
@@ -186,15 +187,12 @@ function ClearanceSummary({ clearance, open }: { clearance: Clearance; open: (id
       <h3 id="clearance-result" className="font-bold">Clearance for {clearance.employee.name}</h3>
       <button className={secondary} type="button" onClick={print}>Print clearance checklist</button>
     </div>
-    {clearance.outstanding.length ? <div className="overflow-x-auto">
-      <table aria-label="Outstanding equipment" className="w-full min-w-[30rem] text-left text-sm">
-        <thead className="border-y border-line bg-canvas text-xs"><tr>{labels.map((label) => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-        <tbody className="divide-y divide-line">{clearance.outstanding.map((line) => <tr key={line.id}>
-          <td className="p-2"><button type="button" className="font-bold text-brand hover:underline" onClick={() => open(line.handoverId)}>{line.handoverCode}</button></td>
-          {row(line).slice(1).map((value, index) => <td className="p-2" key={index}>{value || "—"}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </div> : <p className="text-sm text-muted">No outstanding equipment.</p>}
+    <DataTable name="Outstanding equipment" rows={clearance.outstanding} rowKey={(line) => line.id} empty="No outstanding equipment."
+      columns={labels.map((label, index) => ({
+        label, numeric: index === 4, value: (line: HandoverLine) => row(line)[index],
+        cell: index === 0 ? (line: HandoverLine) => <button type="button" className="font-bold text-brand hover:underline"
+          onClick={() => open(line.handoverId)}>{line.handoverCode}</button> : undefined,
+      }))} />
     {clearance.exceptions.length > 0 && <div className="rounded-lg border border-line p-3 text-sm">
       <h4 className="font-bold">Recorded missing or lost equipment</h4>
       <ul className="mt-1 grid gap-1">{clearance.exceptions.map((entry) => <li key={entry.id}>

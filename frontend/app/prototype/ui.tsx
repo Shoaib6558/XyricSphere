@@ -3,11 +3,11 @@ import { Camera, ImagePlus, X } from "lucide-react";
 import { cloneElement, useEffect, useId, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from "react";
 import type { Photo } from "./model";
 
-export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-brand-hover disabled:opacity-50";
-export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-bold text-ink transition-colors duration-150 hover:border-chart-light hover:bg-tint/45 disabled:opacity-50";
+export const primary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors duration-150 active:brightness-95 hover:bg-brand-hover disabled:opacity-50";
+export const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink transition-colors duration-150 active:brightness-95 hover:border-chart-light hover:bg-tint/45 disabled:opacity-50";
 export const fieldClass = "min-h-10 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base sm:text-sm text-ink placeholder:text-soft transition-colors duration-150 focus:border-brand user-invalid:border-danger";
 export const formFooter = "sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-line bg-surface py-3";
-export const card = "rounded-2xl border border-line bg-surface shadow-panel";
+export const card = "rounded-xl border border-line bg-surface shadow-panel";
 export const textButton = "inline-flex items-center gap-1.5 rounded text-sm font-semibold text-brand hover:underline";
 
 const tones = {
@@ -26,8 +26,15 @@ export function Badge({ children, tone = "blue" }: { children: ReactNode; tone?:
 export function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
   const id = useId();
   const [message, setMessage] = useState("");
+  const field = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const form = field.current?.closest("form");
+    const clear = () => setMessage("");
+    form?.addEventListener("reset", clear);
+    return () => form?.removeEventListener("reset", clear);
+  }, []);
   return (
-    <div className="grid min-w-0 gap-1.5 text-sm font-semibold text-ink"
+    <div ref={field} data-field className="grid min-w-0 gap-1.5 text-sm font-semibold text-ink"
       onInvalid={(event) => {
         const target = event.target;
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
@@ -37,7 +44,7 @@ export function Field({ label, children }: { label: string; children: ReactEleme
       onChange={() => setMessage("")}>
       <label htmlFor={id}>{label}</label>
       {cloneElement(children, { id, ...(message && { "aria-invalid": true, "aria-describedby": id + "-error" }) })}
-      {message && <span id={id + "-error"} className="text-sm font-medium text-danger">{message}</span>}
+      {message && <span role="alert" id={id + "-error"} className="text-sm font-medium text-danger">{message}</span>}
     </div>
   );
 }
@@ -47,43 +54,51 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function Dialog({ title, description, onClose, children, placement = "center" }: {
-  title: string; description?: string; onClose: () => void; children: ReactNode; placement?: "center" | "left";
+  title: string; description?: string; onClose: () => void; children: ReactNode; placement?: "center" | "left" | "right";
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const dimensions = placement === "left"
     ? "inset-y-0 left-0 m-0 h-dvh max-h-dvh w-[min(22rem,calc(100%-2rem))] rounded-r-xl border"
-    : "m-auto max-h-[90dvh] w-[min(42rem,calc(100%-2rem))] rounded-2xl border";
+    : placement === "right" ? "inset-y-0 right-0 m-0 ml-auto h-dvh max-h-dvh w-[min(26rem,calc(100%-1rem))] rounded-l-xl border"
+    : "m-auto max-h-[90dvh] w-[min(42rem,calc(100%-1.5rem))] rounded-xl border";
 
   useEffect(() => {
-    dialog.current?.showModal();
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
   }, []);
+
+  function close() {
+    if (dialog.current?.querySelector("form[data-dirty]") && !window.confirm("Discard unsaved changes?")) return;
+    onClose();
+  }
 
   return (
     <dialog
       ref={dialog}
       data-placement={placement}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onCancel={(event) => { event.preventDefault(); close(); }}
       onKeyDown={(event) => {
         // Native search inputs consume Escape to clear their text before the dialog can close.
         if (event.key === "Escape" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type === "search") {
           event.preventDefault();
-          onClose();
+          close();
         }
       }}
       className={dimensions + " overflow-y-auto border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-navy-deep/55"}
     >
       <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4 sm:px-6">
-        <div>
-          <h2 id={titleId} className="text-xl font-extrabold tracking-[-0.035em]">{title}</h2>
+        <div className="min-w-0">
+          <h2 id={titleId} className="text-lg font-bold tracking-tight wrap-break-word">{title}</h2>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}
         </div>
-        <button type="button" aria-label="Close dialog" onClick={onClose} className="shrink-0 rounded-md p-2 text-muted hover:bg-canvas">
+        <button type="button" aria-label="Close dialog" onClick={close} className="shrink-0 rounded-md p-2 text-muted hover:bg-canvas">
           <X className="size-5" />
         </button>
       </header>
-      <div className="p-5 sm:p-6">{children}</div>
+      <div className="min-w-0 p-4 sm:p-6">{children}</div>
     </dialog>
   );
 }

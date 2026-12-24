@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { Badge, Empty, Field, fieldClass, primary, secondary } from "../prototype/ui";
+import { Badge, Empty, Field, fieldClass, formFooter, primary, secondary } from "../prototype/ui";
 
 export const employmentLabels = { active: "Active", on_leave: "On leave", resigned: "Resigned", terminated: "Terminated" };
 export type EmploymentStatus = keyof typeof employmentLabels;
@@ -51,6 +51,7 @@ export function EmployeeProfileForm({ lookup, profile, busy, submit, cancel }: {
   }
   return (
     <form onSubmit={save} className="grid gap-4">
+      <h3 className="text-sm font-bold text-muted">Personal details</h3>
       <Field label="Full name"><input className={fieldClass} name="name" defaultValue={profile?.name} required maxLength={140} /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Department"><select className={fieldClass} defaultValue={profile?.departmentId ?? ""} name="departmentId" required>
@@ -73,9 +74,9 @@ export function EmployeeProfileForm({ lookup, profile, busy, submit, cancel }: {
         {lookup.locations.map((location) => <option key={location.id} value={location.id}>{location.branch} / {location.name}</option>)}
       </select></Field>
       {(!departments.length || !designations.length) && <p className="text-sm text-muted">Add an active department and designation before saving an employee.</p>}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className={formFooter}>
         <button type="button" className={secondary} onClick={cancel} disabled={busy}>Cancel</button>
-        <button className={primary} disabled={busy || !departments.length || !designations.length}>{busy ? "Saving?" : "Save employee"}</button>
+        <button className={primary} disabled={busy || !departments.length || !designations.length}>{busy ? "Saving…" : "Save employee"}</button>
       </div>
     </form>
   );
@@ -93,7 +94,7 @@ export function EmployeeProfileSummary({ profile }: { profile: EmployeeProfile }
     <dl className="grid gap-3 rounded-xl border border-line p-4 text-sm sm:grid-cols-2">
       {values.map(([label, value]) => <div key={label}>
         <dt className="font-semibold text-muted">{label}</dt>
-        <dd className="mt-0.5 break-words">{value || "?"}</dd>
+        <dd className="mt-0.5 break-words">{value || "—"}</dd>
       </div>)}
     </dl>
   </>;
@@ -111,12 +112,12 @@ export function EmploymentHistory({ history, loading, error, onPage }: {
       </div>}
     </div>
     {error && <p className="text-sm text-danger" role="alert">{error}</p>}
-    {!history && loading && <p className="text-sm text-muted" role="status">Loading employment history?</p>}
+    {!history && loading && <p className="text-sm text-muted" role="status">Loading employment history…</p>}
     {history?.rows.length ? <ol className="divide-y divide-line rounded-xl border border-line px-4">
       {history.rows.map((entry) => <li key={entry.revision} className="py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>{actions[entry.action]}</strong><EmploymentBadge status={entry.snapshot.status} /></div>
-        <p className="mt-1 break-words">{entry.snapshot.department} ? {entry.snapshot.designation}{entry.snapshot.location ? " ? " + entry.snapshot.location : ""}</p>
-        <p className="mt-1 text-xs text-muted">{entry.actor} ? {new Date(entry.createdAt).toLocaleString()}</p>
+        <p className="mt-1 break-words">{entry.snapshot.department} · {entry.snapshot.designation}{entry.snapshot.location ? " · " + entry.snapshot.location : ""}</p>
+        <p className="mt-1 text-xs text-muted">{entry.actor} · {new Date(entry.createdAt).toLocaleString()}</p>
         {entry.changedFields.length > 0 && <p className="mt-1 text-xs text-muted">Changed {entry.changedFields.map((field) => changeLabels[field] ?? field).join(", ")}</p>}
       </li>)}
     </ol> : history && <Empty>No recorded changes.</Empty>}
